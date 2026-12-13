@@ -1,0 +1,19 @@
+{
+  "id": "SESSION-MONITOR-V1-20261027",
+  "classification": "EXPLORATORY_FIXED_RULE_MONITORING",
+  "purpose": "Monitor newly recorded sessions using unchanged S1, retest and reversal benchmarks; identify data and execution research gaps.",
+  "window": "Latest 20 recorded sessions through an explicit closed-session cutoff",
+  "first_recorded_session": "2026-10-08",
+  "admission": "Incomplete producer cleanup, absent finality or invalid price paths cannot contribute to qualified performance.",
+  "costs": "Existing proxy: 4 index points plus 5 points per hour; stress adds another 4 fixed points. Not options brokerage, spread, IV or theta repricing.",
+  "baseline": "NO_TRADE = zero on the same qualified opportunities",
+  "warmup": "At least 72 bars already available before each evaluated session; no future warmup.",
+  "rule_hashes": {
+    "research/screen.py": "109b75d09c9a8ed5e605c45fde41113f932de90ec33fdadc49f8a728ec085b0a",
+    "research/screen_round4.py": "a87243ec2b1cd2473d1460ac9ae344ebc5a22f657232be57d0eb4a417bd87455"
+  },
+  "rejected_rules": "Diagnostic benchmarks only. New sessions do not reverse previous rejection decisions or consume new optimization attempts.",
+  "selection": "No tuning, ranking, candidate promotion, pooled overlapping windows or production decisions.",
+  "protected_research": "Never read hidden VX1/DW outcome scores, frozen admission records or reserved research windows as independent holdouts.",
+  "next_steps": "Proposals require separate preregistration and causal option-execution evaluation; this monitor does not claim strategy profitability."
+}

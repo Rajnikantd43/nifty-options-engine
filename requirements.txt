@@ -1,0 +1,12 @@
+python-dotenv>=1.0,<2.0
+pytest>=8.0,<9.0
+requests>=2.32,<3.0
+websocket-client>=1.7,<2.0
+
+# Required on Windows: there is no system IANA time zone database, so
+# zoneinfo.ZoneInfo("Asia/Kolkata") fails without this package.
+tzdata>=2024.1
+
+# Optional. Only needed when AI_ENABLED=True and AI_PROVIDER=anthropic.
+# The application runs, analyses, and alerts correctly without it.
+#   anthropic>=0.40

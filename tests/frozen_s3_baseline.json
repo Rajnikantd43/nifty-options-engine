@@ -1,0 +1,16 @@
+{
+  "file": "app/strategies/s3_gap_fill.py",
+  "policy": "Any change to the frozen S3/S3-LTP file requires a NEW entry here with a human approval reference. A version-string bump alone never authorizes a change: the file's SHA-256 must match an approved entry AND that entry's versions.",
+  "approved": [
+    {
+      "sha256": "ac4c5b964c0b9483b4dfacbd60bf6c5e168206f33832c69f462e04bebd747e17",
+      "rules_version": "S3-round2-VBUY-2026-10-09",
+      "s3ltp_rules_version": "S3LTP-round2-VBUY-2026-10-10",
+      "execution_protocol": "S3-exec-v2-2026-10-09",
+      "approved_by": "owner",
+      "approval_reference": "Owner instruction 2026-10-10 'APPROVED IMPLEMENTATION - MARKET INTELLIGENCE FOUNDATION' section 6: record the baseline of the forward-test code as it stands before the 2026-10-12 start (includes the owner-approved pre-Monday audit hardening).",
+      "approved_at": "2026-10-10",
+      "reason": "Baseline for the S3 / S3-LTP forward test starting 2026-10-12."
+    }
+  ]
+}

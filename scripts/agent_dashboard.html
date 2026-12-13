@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nifty Research | Agent Monitor</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e4e7ec;
+    --ok: #12805c; --ok-bg: #e6f6ef; --work: #1d5fd6; --work-bg: #e7efff;
+    --idle: #5b6474; --idle-bg: #eef0f3; --warn: #a15c00; --warn-bg: #fff3dd;
+    --bad: #b42318; --bad-bg: #fde8e7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --panel: #1a2029; --text: #e6e9ee; --muted: #98a2b3; --line: #2a313c;
+      --ok: #4ad19a; --ok-bg: #12332a; --work: #7aa7ff; --work-bg: #172745;
+      --idle: #a3acba; --idle-bg: #262d38; --warn: #f5b75c; --warn-bg: #3a2c12;
+      --bad: #ff8a80; --bad-bg: #3d1b1a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+           display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; }
+  .muted { color: var(--muted); }
+  main { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 22px 0 10px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; }
+  .kv { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .kv b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+          cursor: pointer; }
+  .card:focus-visible { outline: 2px solid var(--work); }
+  .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .name { font-weight: 600; }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .s-ok { color: var(--ok); background: var(--ok-bg); }
+  .s-work { color: var(--work); background: var(--work-bg); }
+  .s-idle { color: var(--idle); background: var(--idle-bg); }
+  .s-warn { color: var(--warn); background: var(--warn-bg); }
+  .s-bad { color: var(--bad); background: var(--bad-bg); }
+  .out { margin-top: 6px; overflow-wrap: anywhere; }
+  .meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .more { display: none; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .card.open .more { display: block; }
+  .item { padding: 6px 0; border-bottom: 1px dashed var(--line); overflow-wrap: anywhere; }
+  .item:last-child { border-bottom: 0; }
+  .tag { font-size: 11px; color: var(--muted); }
+  a { color: var(--work); }
+  .error { color: var(--bad); }
+  .legend { font-size: 12px; margin-bottom: 6px; }
+  .graphwrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .graph { display: block; min-width: 1000px; width: 100%; height: auto; }
+  .graph .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .7; }
+  .graph .edge.dashed { stroke-dasharray: 5 4; }
+  .graph .elabel { font-size: 10px; fill: var(--muted); }
+  .graph .node { cursor: pointer; }
+  .graph .node rect { stroke-width: 1.6; }
+  .graph .node text { font-size: 11px; fill: var(--text); pointer-events: none; }
+  .graph .node text.st { font-size: 10px; font-weight: 700; }
+  .graph .n-ok rect { fill: var(--ok-bg); stroke: var(--ok); } .graph .n-ok text.st { fill: var(--ok); }
+  .graph .n-work rect { fill: var(--work-bg); stroke: var(--work); } .graph .n-work text.st { fill: var(--work); }
+  .graph .n-idle rect { fill: var(--idle-bg); stroke: var(--idle); } .graph .n-idle text.st { fill: var(--idle); }
+  .graph .n-warn rect { fill: var(--warn-bg); stroke: var(--warn); } .graph .n-warn text.st { fill: var(--warn); }
+  .graph .n-bad rect { fill: var(--bad-bg); stroke: var(--bad); } .graph .n-bad text.st { fill: var(--bad); }
+  .graph .n-work rect { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { stroke-width: 3.5; } }
+  @media (prefers-reduced-motion: reduce) { .graph .n-work rect { animation: none; } }
+  .barrier { margin: 8px 0; font-size: 12px; color: var(--muted); text-align: center; }
+  .card.flash { outline: 2px solid var(--work); }
+  @media (max-width: 500px) { header, main { padding-left: 16px; padding-right: 16px; } }
+
+  body { background:var(--bg); }
+  header { padding:24px max(24px,calc((100vw - 1320px)/2)); border-top:4px solid #6574ed; }
+  h1 {font-size:24px;letter-spacing:-.7px}
+  main {max-width:1360px;padding:20px 24px 48px}
+  h2 {font-size:18px;margin-top:30px;letter-spacing:-.3px}
+  .summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .kv {padding:14px 16px;border-radius:12px;min-height:75px}
+  .kv b {margin-bottom:7px;text-transform:uppercase;letter-spacing:.65px;font-size:10px}
+  .card {padding:18px;border-radius:14px;box-shadow:0 3px 14px #00000005;transition:border-color .15s,transform .15s}
+  .card:hover {border-color:#8490ec;transform:translateY(-2px)}
+  .out {margin-top:12px;line-height:1.6}.meta {line-height:1.7}
+  .pill {padding:4px 9px;letter-spacing:.3px}
+  .toolbar {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:18px 0}
+  input,button {font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:10px 14px;border-radius:9px}
+  input {flex:1;min-width:190px}button{cursor:pointer}button:hover{border-color:#6574ed}
+  .notice {padding:14px 18px;background:var(--work-bg);border-left:3px solid var(--work);border-radius:8px;line-height:1.6}
+  details.lineage {margin-top:20px}details.lineage>summary{cursor:pointer;font-weight:600;padding:12px 0}
+  .error:not(:empty) {padding:14px;background:var(--bad-bg);border-radius:8px}
+  .tournament {margin:12px 0 20px}
+  @media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Nifty Research <span class="muted">/ Agent Monitor</span></h1>
+  <span class="muted">Read-only  |  this PC only  |  refreshes every 5 s</span>
+  <span class="muted" id="updated">loading...</span>
+</header>
+<main>
+  <div id="error" class="error"></div>
+  <div class="notice" id="overview" aria-live="polite">Loading session status?</div>
+  <div class="toolbar"><input id="search" type="search" aria-label="Filter agents and sources" placeholder="Search agents, sources or status?"><button id="attention" aria-pressed="false">Needs attention</button><button id="refresh">Refresh now</button></div>
+  <details class="lineage"><summary>Explore agent connections</summary>
+  <div class="legend muted">Solid line = controls / runs  |  dashed = reads output of  |  numbers = order the master runs its stages  |  click a box to open its card</div>
+  <div class="graphwrap"><svg id="g-trading" class="graph" role="img" aria-label="Trading agents lineage"></svg></div>
+  <div class="barrier">â›” <span id="isolation"></span></div>
+  <div class="graphwrap"><svg id="g-intel" class="graph" role="img" aria-label="Intel collector lineage"></svg></div>
+  <h2>Quant research lab (offline / manual)</h2>
+  <div class="summary" id="research-summary"></div>
+  <h2>Recent-session research</h2>
+  <div class="grid tournament" id="recent-research"></div>
+  <h2>Strategy tournament</h2>
+  <div class="grid tournament" id="tournament"></div>
+  <div class="graphwrap"><svg id="g-research" class="graph" role="img" aria-label="Quant research agent lineage"></svg></div>
+  </details><h2>Trading session &amp; shadow agents</h2>
+  <div class="summary" id="session"></div>
+  <div class="grid" id="agents" style="margin-top:12px"></div>
+  <h2>Intelligence collector (news, sentiment, feeds)</h2>
+  <div class="summary" id="collector"></div>
+  <div class="grid" id="sources" style="margin-top:12px"></div>
+</main>
+<script>
+const open = new Set();
+let attentionOnly = false;
+function filterCards() {
+ const query=document.getElementById('search').value.toLowerCase();
+ document.querySelectorAll('.card').forEach(c=>{c.hidden=!(c.textContent.toLowerCase().includes(query) && (!attentionOnly || c.querySelector('.s-bad,.s-warn')));});
+}
+const cls = s => {
+  s = (s || "").toUpperCase();
+  if (["WORKING", "QUEUED"].includes(s)) return "s-work";
+  if (["ACTIVE", "ONLINE", "RUNNING", "OK", "INFO", "VALIDATED"].includes(s)) return "s-ok";
+  if (["ERROR", "DISABLED (SCHEMA)", "BLOCKED", "BLOCK", "STALE", "OFFLINE"].includes(s)) return "s-bad";
+  if (["PAUSED", "BUDGET LIMIT", "WARNING", "WARN", "WAITING", "ABSTAIN", "NO KEY", "STALLED"].includes(s)) return "s-warn";
+  if (["FAILED", "REJECT"].includes(s)) return "s-bad";
+  if (["UNVERIFIED", "INSUFFICIENT_EVIDENCE", "REVISE"].includes(s)) return "s-warn";
+  if (["COMPLETE", "CONFIGURED"].includes(s)) return s === "COMPLETE" ? "s-ok" : "s-idle";
+  return "s-idle";
+};
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? n.className = v : n.setAttribute(k, v);
+  for (const k of kids) if (k != null) n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return n;
+};
+const time = t => { if (!t) return "--"; const d = new Date(t); return isNaN(d) ? t :
+  d.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}); };
+const kv = (k, v, state) => el("div", {class: "kv"}, el("b", {}, k),
+  state ? el("span", {class: "pill " + cls(state)}, v) : el("span", {}, v ?? "--"));
+
+const SVG = "http://www.w3.org/2000/svg";
+const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+
+function drawGraph(svg, graph) {
+  const W = 1240, NW = 112, NH = 46, LAYER = 100, TOP = 18;
+  const layers = {};
+  for (const n of graph.nodes) (layers[n.layer] ||= []).push(n);
+  const pos = {};
+  const depth = Math.max(...Object.keys(layers).map(Number));
+  for (const [layer, list] of Object.entries(layers)) {
+    const step = W / list.length;
+    list.forEach((n, i) => pos[n.id] = {x: step * i + step / 2, y: TOP + Number(layer) * LAYER});
+  }
+  const H = TOP + depth * LAYER + NH + 18;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.replaceChildren();
+  for (const e of graph.edges) {
+    const a = pos[e.from], b = pos[e.to]; if (!a || !b) continue;
+    const sameLayer = Math.abs(a.y - b.y) < 1;
+    const y1 = sameLayer ? a.y + NH / 2 : a.y + NH, y2 = sameLayer ? b.y + NH / 2 : b.y;
+    const x1 = sameLayer ? a.x + (b.x > a.x ? NW / 2 : -NW / 2) : a.x;
+    const x2 = sameLayer ? b.x + (b.x > a.x ? -NW / 2 : NW / 2) : b.x;
+    const mid = (y1 + y2) / 2;
+    const d = sameLayer ? `M${x1},${y1} C${x1},${y1 + 40} ${x2},${y2 + 40} ${x2},${y2}`
+                        : `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`;
+    svg.append(svgEl("path", {d, class: "edge" + (e.dashed ? " dashed" : "")}));
+    if (e.label) {
+      const t = svgEl("text", {x: (x1 + x2) / 2 + 4, y: sameLayer ? y1 + 34 : mid - 2, class: "elabel"});
+      t.textContent = e.label; svg.append(t);
+    }
+  }
+  for (const n of graph.nodes) {
+    const p = pos[n.id];
+    const g = svgEl("g", {class: "node " + cls(n.state).replace("s-", "n-"), tabindex: "0"});
+    g.append(svgEl("rect", {x: p.x - NW / 2, y: p.y, width: NW, height: NH, rx: 8}));
+    const name = svgEl("text", {x: p.x, y: p.y + 17, "text-anchor": "middle"});
+    name.textContent = n.label.length > 19 ? n.label.slice(0, 18) + "..." : n.label;
+    const st = svgEl("text", {x: p.x, y: p.y + 34, "text-anchor": "middle", class: "st"});
+    st.textContent = n.state;
+    const tip = svgEl("title"); tip.textContent = `${n.label} -- ${n.role} -- ${n.state}`;
+    g.append(tip, name, st);
+    const go = () => { if (!n.card) return; const c = document.getElementById("card-" + n.card);
+      if (!c) return; if (!open.has(n.card)) c.click();
+      c.scrollIntoView({behavior: "smooth", block: "center"}); c.classList.add("flash");
+      setTimeout(() => c.classList.remove("flash"), 1500); };
+    g.addEventListener("click", go);
+    g.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    svg.append(g);
+  }
+}
+
+function card(id, title, state, output, meta, items) {
+  const c = el("div", {class: "card" + (open.has(id) ? " open" : ""), tabindex: "0", role: "button", id: "card-" + id,
+                       "aria-expanded": open.has(id) ? "true" : "false"},
+    el("div", {class: "top"}, el("span", {class: "name"}, title), el("span", {class: "pill " + cls(state)}, state)),
+    el("div", {class: "out"}, output || "No output yet."),
+    meta ? el("div", {class: "meta"}, meta) : null);
+  const more = el("div", {class: "more"});
+  if (!items || !items.length) more.append(el("div", {class: "muted"}, "No detailed output recorded yet."));
+  for (const it of items || []) {
+    const text = it.link ? el("a", {href: it.link, target: "_blank", rel: "noopener noreferrer"}, it.text) : el("span", {}, it.text);
+    more.append(el("div", {class: "item"}, text,
+      el("div", {class: "tag"}, [it.tag, it.time && time(it.time), it.note].filter(Boolean).join("  |  "))));
+  }
+  c.append(more);
+  const toggle = () => { open.has(id) ? open.delete(id) : open.add(id); c.classList.toggle("open");
+                         c.setAttribute("aria-expanded", open.has(id)); };
+  c.addEventListener("click", e => { if (e.target.tagName !== "A") toggle(); });
+  c.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  return c;
+}
+
+function render(s) {
+  const t = s.trading, x = s.intel, r = s.research;
+  document.getElementById('overview').textContent = `Research only | Trading ${t.session.state.toLowerCase()} | Intel ${x.collector.state.toLowerCase()}. Latest trading snapshot: ${time(t.session.snapshot)}. Source activity does not establish signal quality.`;
+  document.getElementById("updated").textContent = "Updated " + time(s.generated_at);
+  drawGraph(document.getElementById("g-trading"), s.lineage.trading);
+  drawGraph(document.getElementById("g-intel"), s.lineage.intel);
+  drawGraph(document.getElementById("g-research"), s.lineage.research);
+  document.getElementById("isolation").textContent = s.lineage.isolation;
+  document.getElementById("research-summary").replaceChildren(
+    kv("Orchestrator", r.state, r.state),
+    kv("Recorded experiments", String(r.registry_count)),
+    kv("Daily reports completed", String((r.daily_evidence || {}).completed || 0)),
+    kv("Daily report failures", String((r.daily_evidence || {}).failed || 0)),
+    kv("Daily report backlog", String((r.daily_evidence || {}).pending || 0)),
+    kv("Session research", (r.session_learning || {}).state || "NOT RUN"),
+    kv("Research through", (r.session_learning || {}).through || "--"),
+    kv("Research findings", ((r.session_learning || {}).findings || []).join(" | ") || (r.session_learning || {}).error || "--"),
+    kv("Research report", (r.session_learning || {}).artifact || "--"),
+    kv("Latest decision", r.latest_decision || "--", r.latest_decision),
+    kv("Latest cycle", r.latest_experiment || "--"),
+    kv("Live backtest adapter", r.backtest_adapter));
+  const tournament = r.tournament || {};
+  const recent = r.recent_sessions || {};
+  document.getElementById('recent-research').replaceChildren(...(recent.families || []).map(f => {
+    const summary = f.summary || {};
+    return card('recent:' + f.family, f.family, f.decision || recent.state,
+      `${summary.complete_trades || 0} qualified / ${summary.trades || 0} simulated trades`,
+      `Through ${recent.through || '--'} | ${recent.state || 'NOT RUN'} | exploratory`,
+      [{text: `Net index points: ${summary.total_net_points == null ? 'n/a' : Number(summary.total_net_points).toFixed(2)}; not option profit.`},
+       {text: 'Frozen rules; incomplete paths excluded; no automatic strategy changes.'}]);
+  }));
+  const tournamentCards = (tournament.families || []).map(f => card(
+    "t:" + f.strategy_id, f.label + " · " + f.strategy_id, f.state,
+    `Decision: ${f.decision || "--"} | evidence: ${f.evidence_quality}`,
+    `Version: ${f.version} | experiments: ${f.experiment_count} | tournament: ${tournament.state || "CONFIGURED"}`,
+    [...(f.rejection_reasons || []).map(reason => ({text: reason, tag: "Audit / rejection reason"})),
+     {text: tournament.options_performance || "Option performance UNVERIFIED", tag: tournament.agent_independence || ""}]));
+  document.getElementById("tournament").replaceChildren(...tournamentCards);
+  document.getElementById("session").replaceChildren(
+    kv("Session", t.session.state, t.session.state),
+    kv("Pipeline", t.session.pipeline || "--", t.session.pipeline),
+    kv("Feed", t.session.feed),
+    kv("Last decision", t.session.decision),
+    kv("Next cycle", time(t.session.next_cycle)),
+    kv("Auto-start task", `${t.session.task.state}  |  next ${t.session.task.next_run}`),
+    kv("Latest report", t.session.report));
+  document.getElementById("agents").replaceChildren(...t.agents.map(a =>
+    card("a:" + a.name, a.name.replace(/_/g, " "), a.state,
+         a.output, `Alert: ${a.alert}${a.reads ? "  |  reads " + a.reads : ""}`,
+         a.details.map(d => ({text: d})))));
+  const c = x.collector;
+  document.getElementById("collector").replaceChildren(
+    kv("Collector", c.state, c.state),
+    kv("Last heartbeat", time(c.updated)),
+    kv("Records written", c.stats.written ?? "--"),
+    kv("Errors", c.stats.errors ?? "--"),
+    kv("Live validation", x.validation ? `${x.validation.used}/${x.validation.cap} used  |  passed ${x.validation.passed_steps.join(", ") || "none"}` : "--"));
+  document.getElementById("sources").replaceChildren(...x.sources.map(src =>
+    card("s:" + src.name, src.label, src.state,
+         src.outputs.length ? src.outputs[0].text : (src.reason || "No output yet today."),
+         [src.last_poll && "last " + time(src.last_poll), src.next_poll && "next " + time(src.next_poll),
+          src.cap != null && `reservations ${src.calls_today}/${src.cap}`, src.feed && "feed " + src.feed,
+          src.reason && "reason " + src.reason].filter(Boolean).join("  |  "),
+         src.outputs)));
+}
+
+document.getElementById('search').addEventListener('input',filterCards);
+document.getElementById('attention').addEventListener('click',e=>{attentionOnly=!attentionOnly;e.currentTarget.setAttribute('aria-pressed',attentionOnly);filterCards();});
+document.getElementById('refresh').addEventListener('click',()=>refresh());
+// One request at a time: a slow response used to stack overlapping requests every
+// 5 s until the tab stopped responding (15 Oct). Each request times out after 15 s,
+// and the next one is scheduled only after the previous finished.
+let inFlight = false, timer = null;
+async function refresh() {
+  if (inFlight) return;
+  inFlight = true;
+  clearTimeout(timer);
+  const ctrl = new AbortController();
+  const abort = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch("/api/state", {cache: "no-store", signal: ctrl.signal});
+    const s = await r.json();
+    if (s.error) throw new Error(s.error);
+    document.getElementById("error").textContent = "";
+    render(s);
+    filterCards();
+  } catch (e) {
+    document.getElementById("error").textContent = "Could not read status: " +
+      (e.name === "AbortError" ? "the dashboard server took over 15 s; retrying" : e.message);
+  } finally {
+    clearTimeout(abort);
+    inFlight = false;
+    timer = setTimeout(refresh, 5000);
+  }
+}
+refresh();
+</script>
+</body>
+</html>

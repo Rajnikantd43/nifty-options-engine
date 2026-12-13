@@ -1,0 +1,53 @@
+{
+  "enabled": true,
+  "data_dir": "C:\\NiftyData\\intel",
+  "poll_interval_seconds": 15,
+  "quiet_window": {"start": "09:29:30", "end": "09:31:00"},
+  "network_pause_window": {"start": "09:25:00", "end": "09:35:00"},
+  "trading_status_file": "..\\data\\runtime_status.json",
+  "stop_file": "STOP",
+  "sources": {
+    "calendar": {
+      "enabled": true,
+      "network": false,
+      "interval_seconds": 3600,
+      "max_calls_per_day": 0,
+      "file": "calendar_events.csv"
+    },
+    "public_news_feeds": {
+      "enabled": true,
+      "network": true,
+      "interval_seconds": 300,
+      "max_calls_per_day": 300,
+      "min_call_spacing_seconds": 60,
+      "options": {
+        "feeds": [
+          {
+            "id": "the_hindu",
+            "platform": "news",
+            "publisher": "The Hindu",
+            "url": "https://www.thehindu.com/feeder/default.rss"
+          },
+          {
+            "id": "business_standard",
+            "platform": "news",
+            "publisher": "Business Standard",
+            "url": "https://www.business-standard.com/rss/home_page_top_stories.rss"
+          },
+          {
+            "id": "reddit_india_investments",
+            "platform": "reddit",
+            "publisher": "Reddit r/IndiaInvestments",
+            "url": "https://www.reddit.com/r/IndiaInvestments/new/.rss"
+          },
+          {
+            "id": "youtube_bloomberg_tv",
+            "platform": "youtube",
+            "publisher": "Bloomberg Television",
+            "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCIALMKvObZNtJ6AmdCLP7Lg"
+          }
+        ]
+      }
+    }
+  }
+}

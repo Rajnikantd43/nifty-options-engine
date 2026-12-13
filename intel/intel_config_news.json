@@ -1,0 +1,95 @@
+{
+  "enabled": true,
+  "data_dir": "C:\\NiftyData\\intel",
+  "poll_interval_seconds": 60,
+  "quiet_window": {"start": "09:29:30", "end": "09:31:00"},
+  "network_pause_window": {"start": "09:25:00", "end": "09:35:00"},
+  "trading_status_file": "..\\data\\runtime_status.json",
+  "credentials_env_file": "..\\.env",
+  "stop_file": "STOP",
+  "sources": {
+    "calendar": {
+      "enabled": true, "network": false, "interval_seconds": 3600, "max_calls_per_day": 0,
+      "file": "calendar_events.csv"
+    },
+    "instrument_masters": {
+      "enabled": true, "network": true, "interval_seconds": 28800, "max_calls_per_day": 6,
+      "min_call_spacing_seconds": 60, "options": {"segments": ["global", "MCX", "NSE"]}
+    },
+    "global_indices": {
+      "enabled": true, "network": true, "interval_seconds": 300, "max_calls_per_day": 300,
+      "min_call_spacing_seconds": 60,
+      "options": {"daily": [], "quote": ["GLOBAL_INDEX|SGX NIFTY", "GLOBAL_INDEX|^GSPC", "GLOBAL_INDEX|^DJI",
+                                         "GLOBAL_INDEX|SGX NIFTY", "GLOBAL_INDEX|IXIX", "GLOBAL_INDEX|DOW FUTURES",
+                                         "GLOBAL_INDEX|SGX NIFTY", "GLOBAL_INDEX|^HSI", "GLOBAL_INDEX|^N225"],
+                  "quote_stale_after_seconds": 1200}
+    },
+    "mcx_crude": {
+      "enabled": true, "network": true, "interval_seconds": 600, "max_calls_per_day": 160,
+      "min_call_spacing_seconds": 60,
+      "options": {"roll_hours_before_expiry": 72, "quote_stale_after_seconds": 900}
+    },
+    "news_upstox": {
+      "enabled": true, "network": true, "interval_seconds": 1200, "max_calls_per_day": 80,
+      "min_call_spacing_seconds": 60, "file": "news_universe.json", "options": {"batch_size": 5}
+    },
+    "news_sentiment": {
+      "enabled": true, "network": true, "interval_seconds": 600, "max_calls_per_day": 120,
+      "min_call_spacing_seconds": 60, "options": {"model": "gpt-4.1-mini", "batch_size": 10},
+      "catch_up": {"start": "08:15", "end": "08:55", "max_calls": 200, "min_call_spacing_seconds": 10}
+    },
+    "institutional_flows": {
+      "enabled": true, "network": true, "interval_seconds": 10800, "max_calls_per_day": 12,
+      "min_call_spacing_seconds": 60, "options": {"live_window_hours": 40}
+    },
+    "market_news": {
+      "enabled": true, "network": true, "interval_seconds": 180, "max_calls_per_day": 100,
+      "min_call_spacing_seconds": 60,
+      "options": {"model": "gpt-4.1-mini", "batch_size": 20, "max_age_hours": 36},
+      "catch_up": {"start": "08:15", "end": "08:55", "max_calls": 120, "min_call_spacing_seconds": 10}
+    },
+    "public_news_feeds": {
+      "enabled": true, "network": true, "interval_seconds": 300, "max_calls_per_day": 300,
+      "min_call_spacing_seconds": 60,
+      "options": {"feeds": [
+        {"id": "the_hindu", "platform": "news", "publisher": "The Hindu",
+         "url": "https://www.thehindu.com/feeder/default.rss"},
+        {"id": "business_standard", "platform": "news", "publisher": "Business Standard",
+         "url": "https://www.business-standard.com/rss/home_page_top_stories.rss"},
+        {"id": "reddit_india_investments", "platform": "reddit", "publisher": "Reddit r/IndiaInvestments",
+         "url": "https://www.reddit.com/r/IndiaInvestments/new/.rss"},
+        {"id": "youtube_bloomberg_tv", "platform": "youtube", "publisher": "Bloomberg Television",
+         "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCIALMKvObZNtJ6AmdCLP7Lg"}
+      ]}
+    },
+    "official_feeds": {
+      "enabled": true, "network": true, "interval_seconds": 120, "max_calls_per_day": 720,
+      "min_call_spacing_seconds": 30,
+      "options": {"feeds": [
+        {"id": "rbi_press", "institution": "Reserve Bank of India", "category": "central_bank", "region": "IN",
+         "url": "https://rbi.org.in/pressreleases_rss.xml"},
+        {"id": "rbi_speeches", "institution": "Reserve Bank of India", "category": "central_bank", "region": "IN",
+         "url": "https://rbi.org.in/speeches_rss.xml"},
+        {"id": "rbi_notifications", "institution": "Reserve Bank of India", "category": "central_bank", "region": "IN",
+         "url": "https://rbi.org.in/notifications_rss.xml"},
+        {"id": "sebi", "institution": "SEBI", "category": "regulator", "region": "IN",
+         "url": "https://www.sebi.gov.in/sebirss.xml"},
+        {"id": "pib_press", "institution": "Press Information Bureau (Govt of India)", "category": "government",
+         "region": "IN", "url": "https://www.pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3&reg=3"},
+        {"id": "fed_monetary", "institution": "US Federal Reserve", "category": "central_bank", "region": "US",
+         "url": "https://www.federalreserve.gov/feeds/press_monetary.xml"},
+        {"id": "fed_speeches", "institution": "US Federal Reserve", "category": "central_bank", "region": "US",
+         "url": "https://www.federalreserve.gov/feeds/speeches_and_testimony.xml"},
+        {"id": "whitehouse_actions", "institution": "The White House", "category": "government", "region": "US",
+         "url": "https://www.whitehouse.gov/presidential-actions/feed/"},
+        {"id": "ecb_press", "institution": "European Central Bank", "category": "central_bank", "region": "EU",
+         "url": "https://www.ecb.europa.eu/rss/press.xml"}
+      ]}
+    },
+    "official_impact": {
+      "enabled": true, "network": true, "interval_seconds": 300, "max_calls_per_day": 60,
+      "min_call_spacing_seconds": 60,
+      "options": {"model": "gpt-4.1-mini", "batch_size": 20, "max_age_hours": 36}
+    }
+  }
+}

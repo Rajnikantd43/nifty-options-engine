@@ -1,0 +1,66 @@
+{
+  "enabled": false,
+  "data_dir": "C:\\NiftyData\\intel",
+  "poll_interval_seconds": 60,
+  "quiet_window": {"start": "09:29:30", "end": "09:31:00"},
+  "network_pause_window": {"start": "09:25:00", "end": "09:35:00"},
+  "trading_status_file": "..\\data\\runtime_status.json",
+  "credentials_env_file": "..\\.env",
+  "stop_file": "STOP",
+  "sources": {
+    "calendar": {
+      "enabled": true,
+      "network": false,
+      "interval_seconds": 3600,
+      "max_calls_per_day": 0,
+      "file": "calendar_events.csv"
+    },
+    "instrument_masters": {
+      "enabled": false,
+      "network": true,
+      "interval_seconds": 28800,
+      "max_calls_per_day": 6,
+      "min_call_spacing_seconds": 60,
+      "options": {"segments": ["global", "MCX", "NSE"]}
+    },
+    "global_indices": {
+      "enabled": false,
+      "network": true,
+      "interval_seconds": 300,
+      "max_calls_per_day": 300,
+      "min_call_spacing_seconds": 60,
+      "options": {
+        "daily": [],
+        "quote": ["GLOBAL_INDEX|SGX NIFTY", "GLOBAL_INDEX|^HSI"],
+        "lookback_days": 7,
+        "live_window_hours": 96,
+        "quote_stale_after_seconds": 1200
+      }
+    },
+    "mcx_crude": {
+      "enabled": false,
+      "network": true,
+      "interval_seconds": 600,
+      "max_calls_per_day": 160,
+      "min_call_spacing_seconds": 60,
+      "options": {"roll_hours_before_expiry": 72, "quote_stale_after_seconds": 900}
+    },
+    "news_upstox": {
+      "enabled": false,
+      "network": true,
+      "interval_seconds": 1200,
+      "max_calls_per_day": 80,
+      "min_call_spacing_seconds": 60,
+      "file": "news_universe.json",
+      "options": {"batch_size": 5}
+    },
+    "news_sentiment": {
+      "enabled": false,
+      "network": true,
+      "interval_seconds": 600,
+      "max_calls_per_day": 120,
+      "min_call_spacing_seconds": 60,
+      "options": {"model": "gpt-4.1-mini", "batch_size": 10}
+    }
+  }
+}

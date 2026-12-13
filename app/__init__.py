@@ -1,0 +1,1 @@
+"""NIFTY options analysis application."""

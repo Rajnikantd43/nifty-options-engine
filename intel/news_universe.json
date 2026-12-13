@@ -1,0 +1,22 @@
+{
+  "description": "Companies whose Upstox company news is collected. Configurable; edit only with ISINs verified against the stored NSE instrument master.",
+  "justification": "Fifteen large NIFTY 50 constituents, chosen because the largest index weights are where company-specific news is most likely to move the index. Index weights were NOT re-verified in Phase 2 (no NSE factsheet was fetched); the list should be re-checked against the latest NSE NIFTY 50 factsheet before collection is enabled. Upstox news is company-scoped: it does not cover index-level, macro or global news.",
+  "verified_against": "Upstox public NSE instrument master cached 2026-10-10 (ISIN -> instrument_key -> trading_symbol)",
+  "companies": [
+    {"symbol": "RELIANCE",   "isin": "INE002A01018", "instrument_key": "NSE_EQ|INE002A01018"},
+    {"symbol": "HDFCBANK",   "isin": "INE040A01034", "instrument_key": "NSE_EQ|INE040A01034"},
+    {"symbol": "ICICIBANK",  "isin": "INE090A01021", "instrument_key": "NSE_EQ|INE090A01021"},
+    {"symbol": "INFY",       "isin": "INE009A01021", "instrument_key": "NSE_EQ|INE009A01021"},
+    {"symbol": "TCS",        "isin": "INE467B01029", "instrument_key": "NSE_EQ|INE467B01029"},
+    {"symbol": "BHARTIARTL", "isin": "INE397D01024", "instrument_key": "NSE_EQ|INE397D01024"},
+    {"symbol": "ITC",        "isin": "INE154A01025", "instrument_key": "NSE_EQ|INE154A01025"},
+    {"symbol": "LT",         "isin": "INE018A01030", "instrument_key": "NSE_EQ|INE018A01030"},
+    {"symbol": "SBIN",       "isin": "INE062A01020", "instrument_key": "NSE_EQ|INE062A01020"},
+    {"symbol": "KOTAKBANK",  "isin": "INE237A01036", "instrument_key": "NSE_EQ|INE237A01036"},
+    {"symbol": "AXISBANK",   "isin": "INE238A01034", "instrument_key": "NSE_EQ|INE238A01034"},
+    {"symbol": "BAJFINANCE", "isin": "INE296A01032", "instrument_key": "NSE_EQ|INE296A01032"},
+    {"symbol": "M&M",        "isin": "INE101A01026", "instrument_key": "NSE_EQ|INE101A01026"},
+    {"symbol": "HINDUNILVR", "isin": "INE030A01027", "instrument_key": "NSE_EQ|INE030A01027"},
+    {"symbol": "SUNPHARMA",  "isin": "INE044A01036", "instrument_key": "NSE_EQ|INE044A01036"}
+  ]
+}

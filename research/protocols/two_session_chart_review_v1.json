@@ -1,0 +1,19 @@
+{
+  "id": "TWO-SESSION-CHART-20261030-V1",
+  "sessions": ["2026-10-28", "2026-10-29"],
+  "classification": "EXPLORATORY_ALREADY_EXPOSED_NOT_HOLDOUT",
+  "registered_before_this_calculation": true,
+  "timeframe": "5m closed bars; prior completed 15m/60m context",
+  "signal_window_ist": ["09:30", "14:30"],
+  "primary_selection": "first event per family and day; retain all episodes separately",
+  "entry": "first ATM option-chain snapshot at/after decision, within 30 seconds; buy ask",
+  "exit": "first 5m CLOSE breaching 1 ATR index stop or 1.5 ATR index target, otherwise 30 minutes; sell recorded bid within 30 seconds",
+  "latest_exit_ist": "15:10",
+  "lot_units": 65,
+  "costs": "configured transaction charges plus observed bid/ask spread; stress additional 0.5% of each premium per side",
+  "missing_data": "no fabricated option fills; gaps or nonpositive/crossed quotes unpriced; quote timestamp is snapshot receipt, not exchange freshness proof",
+  "orderflow": "existing snapshot-estimated delta, diagnostic only; max gap <=5 seconds and median spread <=5 points for flow trigger; contract identity not independently certified",
+  "no_parameter_search": true,
+  "no_production_or_schedule_changes": true,
+  "interpretation": "IFVG assumed for user's isvg; no automatic promotion or profitable-edge claim"
+}

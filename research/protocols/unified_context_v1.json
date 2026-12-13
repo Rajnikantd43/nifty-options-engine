@@ -1,0 +1,15 @@
+{
+  "id": "UNIFIED-CONTEXT-V1-20261030",
+  "window": ["2026-10-08", "2026-10-30"],
+  "status": "EXPLORATORY_EXPOSED_HISTORY",
+  "scope": "entry-filter paired counterfactual; not a full unified AI strategy replay",
+  "baseline": "latest CLOSED engine ledger per position; finite total_pnl and exit_premium required; keep recorded costs, quantities and exit unchanged",
+  "input": "recorded market snapshot and decision input at or before opened_at, maximum 30 seconds old; candle must already be closed",
+  "price_rule": "CALL: spot > EMA9 > EMA_mid, MACD histogram >0 and RSI>=55; PUT reverse, RSI<=45; no opposite TRENDING regime or opposite BREAKOUT structure",
+  "health": "CONNECTED feed and HEALTHY system; missing essential fields abstain",
+  "flow_variant": "price rule plus veto when same completed-bar delta_ratio opposes direction by >=0.20; use only max_gap_s<=5 and spread_med<=5; otherwise UNKNOWN, not a veto",
+  "news_global": "availability/provenance audit only; no retrospective sentiment creation, no stale/future articles, no directional vote for GIFT marked NOT_APPLICABLE",
+  "evaluation": "all eligible recorded trade opportunities; rejected opportunity earns zero; original exits remain fixed; show baseline, price-only, price-plus-flow, no trade; no portfolio re-entry simulation",
+  "report": "all priced vs finality-qualified cohorts separately, kept wins/losses, missed wins, avoided losses, paired session bootstrap interval; normalization to 65 units requires recomputed fees and is not performed",
+  "no_parameter_search_or_promotion": true
+}

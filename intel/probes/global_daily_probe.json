@@ -1,0 +1,17 @@
+{
+  "enabled": false,
+  "data_dir": "C:\\NiftyData\\intel_probe\\global_daily",
+  "poll_interval_seconds": 15,
+  "quiet_window": {"start": "09:29:30", "end": "09:31:00"},
+  "network_pause_window": {"start": "09:25:00", "end": "09:35:00"},
+  "credentials_env_file": "..\\..\\.env",
+  "stop_file": "STOP",
+  "sources": {
+    "global_indices": {
+      "enabled": true, "network": true, "interval_seconds": 10, "max_calls_per_day": 8,
+      "min_call_spacing_seconds": 5,
+      "options": {"daily": ["GLOBAL_INDEX|^GSPC", "GLOBAL_INDEX|^DJI", "GLOBAL_INDEX|^N225", "GLOBAL_INDEX|^HSI"],
+                  "quote": [], "lookback_days": 7, "live_window_hours": 96}
+    }
+  }
+}
