@@ -1,18 +1,6 @@
-# NIFTY 50 options analyzer
+# Operator guide
 
-Daily 09:05 IST Windows scheduling and prior-session AI context are configured;
-see [DAILY_SCHEDULE.md](DAILY_SCHEDULE.md) for token renewal and host requirements.
-Latest full regression run: **731 tests passed**.
-
-Latest operational audit: [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md).
-728 tests pass; required AI/email gates, persistent AI usage and runtime heartbeat
-are implemented. Unattended production acceptance is not yet complete.
-
-Current hardening status (2026-10-08): see [OPERATIONS.md](OPERATIONS.md) for
-verified commands and limitations, and [OPERATIONS.md](OPERATIONS.md) for the
-audit/change record. All 716 offline tests passed; Upstox authentication was
-renewed, the read-only dry run passed, and a two-cycle V3 live-data paper session
-completed with matching candle decisions on offline replay.
+> **Historical reference.** This guide was written during development (October 2026). Some sections describe the original paper-only build; test counts quoted in `docs/` are point-in-time. See the [README](../README.md) for the current architecture and test results.
 
 Automated NIFTY 50 options market analysis, alerting and **paper** trading for
 Python 3.11+ on Windows. Every five minutes, on a closed candle, the system
@@ -21,14 +9,9 @@ independently evaluates the market and produces one of:
 `BUY_CALL_ALERT` · `BUY_PUT_ALERT` · `NO_TRADE` · `HOLD` · `EXIT_ALERT`
 (plus `SIGNAL_BLOCKED` when the risk engine refuses a candidate)
 
-## This build cannot place an order
+## Order safety
 
-`ENABLE_LIVE_TRADING=False`, and configuration *rejects* `True` — but more
-importantly the order-placement code does not exist. `UpstoxClient` implements
-authentication, profile, candles, option contracts, option chain and market
-calendar, and nothing else. A test asserts that no order endpoint or SDK order
-call appears anywhere in the source tree. Every alert is labelled
-`PAPER TRADE ONLY`.
+`ENABLE_LIVE_TRADING` must stay `False`; configuration rejects `True`. Paper mode (`PAPER_MODE=true`, the default) never builds an order client, and a test asserts it. A separate, later live-mirror layer (`app/live/`) can follow the paper engine with real orders only when `PAPER_MODE=false` is set explicitly. It runs behind exchange-held stop-losses, per-day loss and trade limits, a pre-open broker gate and fail-closed halts. All alerts in paper mode are labelled `PAPER TRADE ONLY`.
 
 ---
 

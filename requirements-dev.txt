@@ -1,0 +1,5 @@
+# Everything needed to run the full test suite and the research tools.
+-r requirements-ai.txt
+anthropic>=0.40
+numpy>=1.26
+matplotlib>=3.8
