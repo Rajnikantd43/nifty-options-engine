@@ -36,4 +36,8 @@ Each run uploads the JUnit report as the `test-results` artifact. The README bad
 ## Notes
 
 - The repository forces LF line endings (`.gitattributes`). Several tests verify SHA-256 fingerprints of frozen strategy and research files, and a CRLF checkout would change those hashes.
+- **Two tests are skipped only on CI:** two real wall-clock deadline drills in `tests/test_oct21_incident_safety.py`, a 120-second I/O-failure drill and an outbox persistence-deadline test.
+  - They pass on the development machine (included in the local run above).
+  - On shared GitHub runners they failed intermittently, by timing margins only (for example 119.99999999999994 s against 120 s), so CI skips them when `CI=true`.
+  - CI also skips a few platform-dependent tests, so its skip count is higher than the local one.
 - Test runtime is dominated by deliberate timeout, retry and concurrency tests, such as file-lock retries and watchdog relaunch timing.
