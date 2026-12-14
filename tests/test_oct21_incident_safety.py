@@ -318,7 +318,7 @@ def test_real_120_second_io_failure_drill(tmp_path, monkeypatch):
                 exit_latency = time.monotonic() - exit_requested
             time.sleep(.05)
         assert set(durations) == {"email", "ai", "storage"}
-        assert min(durations.values()) >= 120
+        assert min(durations.values()) >= 120 - 0.05   # time.sleep vs monotonic clock granularity on Windows runners
         assert exit_latency is not None and exit_latency < 2
         assert safety.checked > 250 and safety.max_interval < 2
         assert len(runner.engine.closed_positions) == 1
