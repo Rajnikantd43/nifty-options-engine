@@ -158,15 +158,15 @@ The test suite needs **no** credentials or network access.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-**Latest full run:** __TEST_LINE__
-- **Environment:** __TEST_ENV__
+**Latest full run (14 Dec 2026):** `2638 passed, 0 failed, 6 skipped, 16 xfailed` in about 11 minutes.
+- **Environment:** Windows 11, Python 3.11.2, pytest 8.4.2
 - **Where it ran:** a fresh clone of this repository, in a new virtual environment installed only from `requirements-dev.txt`.
 - **Skipped tests:** they need recorded market sessions, which are not published.
 - **`xfail` tests:** these are deliberate known-limitation markers.
 
 The same suite runs on every push via **GitHub Actions** (badge above; JUnit report attached to each run). Details are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
-**What is covered (144 test modules, ≈35k lines):**
+**What is covered (141 test modules, ≈35k lines):**
 - **Engine:** candle building and protobuf decoding, indicator maths, signal scoring, the risk rules, partial exits and stop handling.
 - **Failures:** crash and restart recovery, journal integrity under Windows file locks, alert-outbox delivery states, watchdog and pre-open gate behaviour.
 - **Safety:** paper mode never builds an order client, and no order endpoint is reachable from the gate scripts.

@@ -1,0 +1,39 @@
+# Test results
+
+## Latest verified local run (14 Dec 2026)
+
+```
+2638 passed, 6 skipped, 16 xfailed, 1 warning in 666.02s (0:11:06)
+```
+
+| Item | Value |
+|---|---|
+| Tests collected | 2,660, in 141 test modules |
+| Passed | 2,638 |
+| Failed / errors | 0 / 0 |
+| Skipped | 6. These need recorded market sessions, which are not published: 5 candle-quality incident replays and 1 recorded decision session |
+| Expected failures (`xfail`) | 16. These are deliberate markers for documented limitations |
+| Environment | Windows 11, Python 3.11.2, pytest 8.4.2 |
+| Source | A fresh `git clone` of this repository, installed in a **new** virtual environment from `requirements-dev.txt` only |
+| Credentials or network | None needed: broker, AI and e-mail calls are faked in tests |
+
+**How to reproduce:**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --junitxml=test-results.xml
+```
+
+## Continuous integration
+
+`.github/workflows/tests.yml` runs the same suite on `windows-latest` with Python 3.11:
+- on every push to `main`;
+- on every pull request.
+
+Each run uploads the JUnit report as the `test-results` artifact. The README badge shows the latest status.
+
+## Notes
+
+- The repository forces LF line endings (`.gitattributes`). Several tests verify SHA-256 fingerprints of frozen strategy and research files, and a CRLF checkout would change those hashes.
+- Test runtime is dominated by deliberate timeout, retry and concurrency tests, such as file-lock retries and watchdog relaunch timing.
