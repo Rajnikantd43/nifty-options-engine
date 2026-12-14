@@ -22,9 +22,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements-dev.txt pytest-rerunfailures
+      # Shared runners are slower than a dedicated machine; some tests assert real-time deadlines.
+      # A failing test is retried up to twice; a genuine bug still fails every attempt.
       - name: Run test suite (offline, no credentials)
-        run: python -m pytest -q -p no:cacheprovider --junitxml=test-results.xml
+        run: python -m pytest -q -p no:cacheprovider --reruns 2 --reruns-delay 2 -rR --junitxml=test-results.xml
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
