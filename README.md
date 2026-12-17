@@ -4,6 +4,7 @@
 ![python](https://img.shields.io/badge/python-3.11-blue)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 ![status](https://img.shields.io/badge/status-experimental%20research-orange)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 An event-driven Python system for NIFTY 50 index options on the National Stock Exchange of India (NSE). It covers:
 - a real-time market-data pipeline;
@@ -29,6 +30,7 @@ An event-driven Python system for NIFTY 50 index options on the National Stock E
 - [Research results](#research-results)
 - [Security and data handling](#security-and-data-handling)
 - [Repository layout](#repository-layout)
+- [Licence](#licence)
 - [Disclaimer](#disclaimer)
 
 ## What it does
@@ -232,6 +234,10 @@ The research lab is designed to **reject** ideas cheaply and honestly:
 | `docs/` | Operator guide, operations notes, architecture audit, test results |
 
 **Scale:** about 62k lines of Python, plus about 35k lines of tests.
+
+## Licence
+
+Released under the [MIT License](LICENSE).
 
 ## Disclaimer
 
