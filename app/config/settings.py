@@ -178,6 +178,11 @@ class StrategyConfig:
     iv_rank_max_percentile: float = 90.0
     iv_rank_min_history_days: int = 60
 
+    # Corrects three evidence rules that score or exit in the wrong direction (option short
+    # covering, failed breakouts, put writing under a long put). It changes decisions, so it is
+    # off until a backtest and forward test support it (docs/DIRECTIONAL_FIXES.md).
+    directional_fixes: bool = False
+
     vix_low: float = 11.0
     vix_high: float = 18.0
     vix_extreme: float = 25.0
@@ -617,6 +622,7 @@ def load_settings(
                                          minimum=0.0, maximum=100.0),
         iv_rank_min_history_days=_as_int(values, "IV_RANK_MIN_HISTORY_DAYS", 60,
                                          minimum=10, maximum=1000),
+        directional_fixes=_as_bool(values, "DIRECTIONAL_FIXES", False),
         vix_low=_as_float(values, "VIX_LOW", 11.0, minimum=0.0),
         vix_high=_as_float(values, "VIX_HIGH", 18.0, minimum=0.0),
         vix_extreme=_as_float(values, "VIX_EXTREME", 25.0, minimum=0.0),

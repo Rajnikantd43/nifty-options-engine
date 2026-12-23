@@ -1,0 +1,2 @@
+registered_utc=2026-12-23T12:37:39Z sha256=ad9777abbbe6453af1a581a8521935ec2134d65a5cd047ae11eb33638cd59f0e (text above the results marker; logged before any test ran)
+registered_utc=2026-12-23T12:42:21Z sha256=a3e221188fae9c2decbbf46dcf5698a890a9046e9ae85d951eda84264647eb98 (docs/EDGE_NA1_PROTOCOL.md; never run on market data)

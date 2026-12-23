@@ -204,7 +204,8 @@ def run_checks(settings: Settings, *, market, orders, now: datetime, root: Path,
                 # Codex round 4: the halt reason can carry broker exception text; it stays in
                 # live_state.json and is never copied into the artifact or the log.
                 return False, "today's live record is halted (reason in live_state.json)"
-            if any(t.get("state") in ("OPEN", "PENDING_ENTRY") for t in book.get("trades", [])):
+            if book.get("unknown_entry") or any(t.get("state") in ("OPEN", "PENDING_ENTRY")
+                                                for t in book.get("trades", [])):
                 return False, "today's live record has an open or pending trade"
         probe = data_dir / day / ".gate_write_probe"
         probe.parent.mkdir(parents=True, exist_ok=True)

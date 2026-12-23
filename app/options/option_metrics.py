@@ -183,7 +183,7 @@ def compute(chain: OptionChainSnapshot | None, spot: float | None,
         pcr_oi=pcr_oi, pcr_change=pcr_change,
         max_call_add=max_call_add, max_put_add=max_put_add,
         call_add_value=call_add_value, put_add_value=put_add_value,
-        spot=spot,
+        spot=spot, directional_fixes=settings.strategy.directional_fixes,
     )
 
     with_greeks = sum(
@@ -231,12 +231,17 @@ def directional_bias(
     call_add_value: float | None,
     put_add_value: float | None,
     spot: float,
+    directional_fixes: bool = False,
 ) -> tuple[str, list[str]]:
     """Combine chain readings into BULLISH / BEARISH / NEUTRAL with reasons.
 
     PCR never votes alone. It is only allowed to reinforce a direction that OI
     *additions* already point to, because the same ratio is consistent with
     opposite market intentions.
+
+    `directional_fixes`: writers covering remove the level they were defending, so call
+    covering is bullish and put covering bearish (as the evidence layer's own unwinding rule
+    says). The original rule scores both the other way round.
     """
     bullish = 0.0
     bearish = 0.0
@@ -266,7 +271,10 @@ def directional_bias(
         bearish += 1.0
         reasons.append("ATM puts show buying (premium up, OI up)")
     elif put_reading is OIInterpretation.SHORT_COVERING:
-        bullish += 0.5
+        if directional_fixes:
+            bearish += 0.5
+        else:
+            bullish += 0.5
         reasons.append("ATM put shorts are covering")
 
     if call_reading is OIInterpretation.SHORT_BUILDUP:
@@ -276,7 +284,10 @@ def directional_bias(
         bullish += 1.0
         reasons.append("ATM calls show buying (premium up, OI up)")
     elif call_reading is OIInterpretation.SHORT_COVERING:
-        bearish += 0.5
+        if directional_fixes:
+            bullish += 0.5
+        else:
+            bearish += 0.5
         reasons.append("ATM call shorts are covering")
 
     # PCR only reinforces; it cannot create a direction.

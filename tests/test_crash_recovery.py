@@ -27,7 +27,8 @@ def crash_on_save_after(executor, orders, order_type, side=None):
     def save():
         if sent:
             raise Crash()
-        real_save()
+        if not executor.book.unknown_entry:     # the note made before a BUY is sent is lost too
+            real_save()
     executor._save = save
     return lambda: setattr(orders, "place", real_place)
 
@@ -210,7 +211,8 @@ def test_dry_run_crash_after_a_buy_is_recovered_from_its_saved_order_record(tmp_
     def save():
         if placed:
             raise Crash()
-        real_save()
+        if not executor.book.unknown_entry:     # as above
+            real_save()
     executor.orders.place, executor._save = place, save
     with pytest.raises(Crash):
         executor.on_entry(paper(ask=150.0, bid=150.0))

@@ -28,6 +28,7 @@ API_URL = "https://api.upstox.com"
 # put order req received, modify pending, ...) is still working at the exchange.
 COMPLETE, REJECTED, CANCELLED = "complete", "rejected", "cancelled"
 TERMINAL = {COMPLETE, REJECTED, CANCELLED}
+ENGINE_PRODUCT = "I"            # every engine order is intraday
 
 
 class OrderError(RuntimeError):
@@ -49,7 +50,9 @@ class OrderStatus:
 
     @property
     def terminal(self) -> bool:
-        return self.status in TERMINAL
+        # "complete" with nothing filled is a reply caught half-updated, not an end: acting on it would
+        # forget a position (a BUY) or sell twice (a SELL). It is read again.
+        return self.status in TERMINAL and not (self.status == COMPLETE and self.filled_quantity <= 0)
 
 
 def _finite(value: Any, what: str) -> float:
@@ -68,6 +71,14 @@ def _whole(value: Any, what: str) -> int:
     if number != int(number):
         raise OrderError(f"{what} not a whole number")
     return int(number)
+
+
+def _holding_key(row: dict[str, Any]) -> str:
+    """Upstox sends one row per instrument AND product. The engine trades only intraday ("I"), so
+    only that row may answer for its instrument; any other product (the owner's own delivery
+    position in the same contract) is reported as "<instrument> [<product>]", never merged in."""
+    token, product = str(row.get("instrument_token")), str(row.get("product") or "").strip().upper()
+    return token if product in ("", ENGINE_PRODUCT) else f"{token} [{product}]"
 
 
 class UpstoxOrderClient:
@@ -94,15 +105,23 @@ class UpstoxOrderClient:
         except requests.ConnectionError:
             # The request may not have left the machine, but we cannot prove it.
             raise OrderUncertain(f"{method} {url.rsplit('/', 1)[-1]} connection failed") from None
+        except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError) as error:
+            # The broker was already answering when the reply broke off: it has seen the request.
+            raise OrderUncertain(f"{method} {url.rsplit('/', 1)[-1]} reply cut off "
+                                 f"({type(error).__name__})") from None
         except requests.RequestException as error:
             raise OrderError(f"request failed: {type(error).__name__}") from None
         with response:
             try:
                 payload = response.json()
             except ValueError:
-                payload = {}
-        if response.status_code >= 500:
+                payload = None
+        if response.status_code >= 500 or response.status_code == 408:
             raise OrderUncertain(f"HTTP {response.status_code} from broker")
+        if response.status_code == 200 and not (isinstance(payload, dict) and payload.get("status")):
+            # Accepted, but the answer cannot be read. Calling this a refusal would let a caller
+            # send a second order beside one that exists.
+            raise OrderUncertain(f"HTTP 200 with an unreadable reply to {method} {url.rsplit('/', 1)[-1]}")
         if response.status_code != 200 or payload.get("status") != "success":
             errors = payload.get("errors") if isinstance(payload, dict) else None
             first = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
@@ -116,7 +135,7 @@ class UpstoxOrderClient:
 
     def place(self, *, instrument_token: str, side: str, quantity: int, order_type: str,
               price: float, trigger_price: float = 0.0, tag: str) -> str:
-        body = {"quantity": int(quantity), "product": "I", "validity": "DAY",
+        body = {"quantity": int(quantity), "product": ENGINE_PRODUCT, "validity": "DAY",
                 "price": round(float(price), 2), "tag": tag[:40],
                 "instrument_token": instrument_token, "order_type": order_type,
                 "transaction_type": side, "disclosed_quantity": 0,
@@ -149,21 +168,34 @@ class UpstoxOrderClient:
         if not isinstance(data, dict):
             raise OrderError("order details missing")
         return OrderStatus(order_id=order_id, status=str(data.get("status") or "").lower(),
-                           filled_quantity=int(data.get("filled_quantity") or 0),
-                           pending_quantity=int(data.get("pending_quantity") or 0),
-                           average_price=float(data.get("average_price") or 0.0),
+                           filled_quantity=_whole(data.get("filled_quantity") or 0, "filled quantity"),
+                           pending_quantity=_whole(data.get("pending_quantity") or 0, "pending quantity"),
+                           average_price=_finite(data.get("average_price") or 0.0, "average price"),
                            message=str(data.get("status_message") or ""))
 
     def order_book(self) -> list[dict[str, Any]]:
+        """Rows that cannot be read are dropped, but a reply that is no list at all is an error: read
+        as an empty book it would "prove" that an order never reached the exchange."""
         data = self._call("GET", f"{API_URL}/v2/order/retrieve-all")
-        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+        if not isinstance(data, list):
+            raise OrderError("order book reply malformed")
+        return [row for row in data if isinstance(row, dict)]
 
     def positions(self) -> dict[str, int]:
-        """instrument_token -> net quantity, intraday and carried, non-zero only."""
-        data = self._call("GET", f"{API_URL}/v2/portfolio/short-term-positions")
-        rows = data if isinstance(data, list) else []
-        return {str(r.get("instrument_token")): int(r.get("quantity") or 0)
-                for r in rows if isinstance(r, dict) and int(r.get("quantity") or 0) != 0}
+        """instrument_token -> net quantity, intraday and carried, non-zero only. A reply that is no
+        list is an error, never a flat account: the exit path cancels the stop of a flat position."""
+        rows = self._call("GET", f"{API_URL}/v2/portfolio/short-term-positions")
+        if not isinstance(rows, list):
+            raise OrderError("positions reply malformed")
+        held: dict[str, int] = {}
+        for r in rows:
+            if not isinstance(r, dict):
+                raise OrderError("positions row malformed")
+            quantity = _whole(r.get("quantity") or 0, "position quantity")
+            if quantity:
+                key = _holding_key(r)
+                held[key] = held.get(key, 0) + quantity
+        return {k: v for k, v in held.items() if v}
 
     # 23 Nov (rc-.46): strict reads for START reconciliation and halt recovery. Same results as
     # order_book()/positions() for a well-formed reply; anything else raises OrderError with a
@@ -195,8 +227,9 @@ class UpstoxOrderClient:
                 raise OrderError("positions row malformed")
             number = _whole(row["quantity"], "position quantity")
             if number:
-                held[str(row["instrument_token"])] = number          # same mapping as positions()
-        return held
+                key = _holding_key(row)                             # same mapping as positions()
+                held[key] = held.get(key, 0) + number
+        return {k: v for k, v in held.items() if v}
 
     def broker_state(self) -> tuple[dict[str, int], list[dict[str, Any]]]:
         """Entry-time isolation read (13 Nov): (non-zero positions, working orders), fresh from the

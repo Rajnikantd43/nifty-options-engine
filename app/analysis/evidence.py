@@ -92,7 +92,15 @@ def _structure_evidence(collector: _Collector, structure: StructureSnapshot,
         collector.add("structure", "structure", NEUTRAL, weight,
                       "structure is unclear")
 
-    if structure.failed_breakout:
+    if structure.failed_breakout and config.directional_fixes:
+        # The direction that failed is measured, not guessed from the overall structure.
+        if structure.failed_breakout_up:
+            collector.add("failed breakout", "structure", BEARISH, weight * 0.5,
+                          "price traded above a swing high and closed back below it")
+        if structure.failed_breakout_down:
+            collector.add("failed breakdown", "structure", BULLISH, weight * 0.5,
+                          "price traded below a swing low and closed back above it")
+    elif structure.failed_breakout:
         # A failed breakout argues against the direction it failed in.
         side = BEARISH if kind in (MarketStructure.BREAKOUT_UP, MarketStructure.HH_HL) else BULLISH
         collector.add("failed breakout", "structure", side, weight * 0.5,

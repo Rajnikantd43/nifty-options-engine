@@ -92,8 +92,33 @@ BROKER_STATE_MAX_SECONDS = 5.0
 EXIT_RETRY_MAX_SECONDS = 30.0
 # Order-book reads before a sell with an unknown outcome is taken as never placed.
 EXIT_UNKNOWN_CHECKS = 3
-# Consecutive broker reads showing no holding before the record is closed as flat.
+# ... and at least this long: three reads can pass in under two seconds at shutdown, less than an
+# order can take to appear in the order book. Selling again too early would leave the account short.
+OUTCOME_UNKNOWN_SECONDS = 10.0
+# Consecutive broker reads showing no holding before the record is closed as flat, and how long that
+# must last when the order book does not show the same: positions can show a fresh fill late, and
+# closing the record then would cancel the stop of a position that is really held.
 FLAT_READS_TO_CLOSE = 3
+FLAT_UNEXPLAINED_SECONDS = 30.0
+# While a position is open its holding is compared with the broker this often. The owner may have sold
+# it in the Upstox app, and the engine's stop left behind would then open a short.
+HOLDING_CHECK_SECONDS = 30.0
+# A cancel is looked at after each of these waits: "cancel pending" for a second is normal.
+CANCEL_WAITS = (0.3, 0.7, 1.0)
+# The same "outcome unknown" email is not repeated within this time.
+UNKNOWN_NOTICE_SECONDS = 600.0
+# A BUY whose outcome is unknown is looked up by its tag on every poll. It is taken as never placed
+# only after this long AND this many clean order-book reads without it.
+UNKNOWN_ENTRY_SECONDS = 60.0
+UNKNOWN_ENTRY_READS = 5
+UNKNOWN_ENTRY_FIELDS = {"paper_id", "instrument", "symbol", "lots", "quantity", "entry_limit",
+                        "stop_trigger", "tag", "at"}
+# A missing exchange stop is placed again after 2, 4, 8, 16, then every 30 s; after this many
+# failures in a row new entries halt and the owner is told once.
+STOP_FAILURES_TO_HALT = 3
+# A stop that ends within this long of the previous one ending counts as the same episode, even if it
+# was seen working in between: the exchange may reject it only after "validation pending".
+STOP_EPISODE_SECONDS = 60.0
 # A live position whose paper position has been gone this long is closed.
 ORPHAN_GRACE_SECONDS = 15.0
 # Every order the engine sends is tagged: entry nifty-<paper id>, stopN-<id>, exitN-<id>.
@@ -318,6 +343,7 @@ class LiveTrade:
     stop_count: int = 0                # stops placed: each gets its own tag
     stop_unknown_tag: str = ""         # a stop that may or may not be at the exchange
     stop_unknown_checks: int = 0
+    stop_unknown_at: str = ""
     exit_order_id: str = ""            # an exit SELL that may still be working
     exit_seen: int = 0                 # its fills already booked
     exit_value: float = 0.0
@@ -334,7 +360,9 @@ class LiveTrade:
     exit_retry_at: str = ""
     exit_unknown_tag: str = ""         # a sell that may or may not be at the exchange
     exit_unknown_checks: int = 0
+    exit_unknown_at: str = ""
     flat_reads: int = 0
+    flat_since: str = ""
     sell_count: int = 0                # exit sells sent; never reset, so every tag is unique
     # Entry repricing (12 Nov): highest limit allowed (0 = never reprice), reprices sent.
     entry_cap: float = 0.0
@@ -366,6 +394,9 @@ class DayBook:
     # rc-.47: paper ids whose real entry was skipped before any order was sent. Their paper
     # result is not a real loss, so it does not count toward the consecutive-loss streak.
     skipped: list[str] = field(default_factory=list)
+    # A BUY that may or may not be at the exchange: saved just before it is sent, kept while it has no
+    # readable answer and has not been found by its tag. Counted as exposure wherever this file is read.
+    unknown_entry: dict = field(default_factory=dict)
 
 
 class LiveExecutor:
@@ -414,7 +445,11 @@ class LiveExecutor:
         # position is/is not open; None = unknown (never acted on).
         self.paper_open: Callable[[str], bool | None] = lambda paper_id: None
         self._orphan_since: dict[str, datetime] = {}
-        self._last_exit_tag = ""
+        # paper id -> [consecutive missing-stop failures, earliest next attempt]
+        self._stop_failures: dict[str, list] = {}
+        self._no_stop_told: set[str] = set()    # owner told, until a stop stays accepted
+        self._holding_checked: dict[str, datetime] = {}
+        self._unknown_told: dict[str, datetime] = {}
         self.worker: threading.Thread | None = None
         self.stopping = threading.Event()
 
@@ -494,6 +529,8 @@ class LiveExecutor:
             try:
                 # Re-applied every round: a pending buy that fills later is exited too.
                 with self.lock:
+                    if self.book.unknown_entry:
+                        self._resolve_unknown_entry()
                     trade = self.open_trade()
                     if trade is not None and trade.state == PENDING_ENTRY:
                         self._settle_entry(trade, force=True)
@@ -504,13 +541,17 @@ class LiveExecutor:
             except Exception as error:
                 LOGGER.exception("Forced live exit failed")
                 self.halt(f"FORCED_EXIT_ERROR: {type(error).__name__}: {error}")
-            if self.open_trade() is None or time.monotonic() >= deadline:
+            if self.flat() or time.monotonic() >= deadline:
                 break
             if self.worker is None or not self.worker.is_alive():
                 self.step()
-            if self.open_trade() is not None:
+            if not self.flat():
                 self.sleep(0.5)
-        return self.open_trade() is None
+        return self.flat()
+
+    def flat(self) -> bool:
+        """Nothing open, and no BUY whose outcome is still unknown."""
+        return self.open_trade() is None and not self.book.unknown_entry
 
     def _handle(self, event: PaperEvent) -> None:
         try:
@@ -544,9 +585,13 @@ class LiveExecutor:
                 skipped = []
                 if not halted or str(halted).startswith(CONNECTIVITY_HALTS):
                     halted = "STATE_UNREADABLE: skipped"     # latching: START can never clear it
+            unknown = raw.get("unknown_entry") or {}
+            if not isinstance(unknown, dict) or (unknown and not UNKNOWN_ENTRY_FIELDS <= set(unknown)):
+                LOGGER.error("Live state: unknown-entry record unreadable; halted new entries")
+                unknown, halted = {}, "STATE_UNREADABLE: unknown_entry"
             return DayBook(day=raw.get("day", day.isoformat()), trades=trades,
                            halted=halted, done=raw.get("done", ""),
-                           skipped=list(skipped))
+                           skipped=list(skipped), unknown_entry=unknown)
         except FileNotFoundError:
             return DayBook(day=day.isoformat())
         except Exception as error:      # a damaged record must not be guessed at
@@ -680,6 +725,8 @@ class LiveExecutor:
             blockers.append(f"day finished: {self.book.done}")
         if self.open_trade() is not None:
             blockers.append("a live position is already open")
+        if self.book.unknown_entry:
+            blockers.append("an earlier BUY has an unknown outcome")
         entered = sum(1 for t in self.book.trades if t.state != NOT_FILLED)
         if entered >= self.cfg.max_trades_per_day:
             blockers.append(f"{entered} live trades today (max {self.cfg.max_trades_per_day})")
@@ -868,8 +915,10 @@ class LiveExecutor:
             self._reconcile_orders(notes)
             # Pending entries are settled FIRST: a fill during the restart must be
             # in the holdings that the open trades are compared with.
+            if self.book.unknown_entry:
+                self._resolve_unknown_entry()
             self._settle_pending()
-            if any(t.state == PENDING_ENTRY for t in self.book.trades):
+            if self.book.unknown_entry or any(t.state == PENDING_ENTRY for t in self.book.trades):
                 self._reconcile_incomplete = True     # 23 Nov: unresolved BUY -> not reconciled
             for trade in self.book.trades:
                 if trade.state == OPEN and trade.note == UNRECORDED_ENTRY and not trade.exit_pending:
@@ -936,6 +985,8 @@ class LiveExecutor:
             order_id = str(row.get("order_id") or "")
             if match is None or not order_id or order_id in known:
                 continue                # the owner's own orders carry no engine tag
+            if self.book.unknown_entry and str(row.get("tag")) == self.book.unknown_entry.get("tag"):
+                continue                # recorded, with its real stop: _resolve_unknown_entry adopts it
             kind, paper_id = match.group(1), match.group(2)
             known.add(order_id)
             trade = next((t for t in self.book.trades if t.paper_id.startswith(paper_id)), None)
@@ -1096,11 +1147,24 @@ class LiveExecutor:
             return
         qty = lots * lot_size
         tag = f"nifty-{position.position_id}"[:40]
+        # Saved BEFORE it is sent, with its stop: whether the answer is lost or the process dies here,
+        # the BUY is looked for by its tag until it is found or proven absent.
+        self.book.unknown_entry = {
+            "paper_id": position.position_id, "instrument": position.instrument,
+            "symbol": position.symbol, "lots": lots, "quantity": qty, "entry_limit": limit,
+            "stop_trigger": trigger, "tag": tag, "at": self.clock().isoformat(), "reads": 0}
+        self._save()
+        if self.persist_failed:         # it could not be saved: no order the record cannot show
+            self.book.unknown_entry = {}
+            self._skip(position.position_id, "ENTRY_SKIPPED", reasons=[f"record not durable: {self.persist_failed}"])
+            return
         try:
             order_id = self._place(position.instrument, "BUY", qty, "LIMIT", limit, 0.0, tag)
         except OrderUncertain:
-            return                      # halted and reported by _place
+            return                      # halted and reported by _place; stays saved as unknown
         except OrderError as error:
+            self.book.unknown_entry = {}
+            self._save()
             self._event("ENTRY_REJECTED", paper_id=position.position_id, error=str(error))
             self.notify("entry rejected", f"{position.symbol} BUY x{qty} @ {limit}: {error}")
             if "1154" in str(error) or "static" in str(error).lower():
@@ -1112,11 +1176,53 @@ class LiveExecutor:
                           placed_at=self.clock().isoformat(), entry_cap=cap)
         trade.saw(order_id)
         self.book.trades.append(trade)
+        self.book.unknown_entry = {}
         self._save()
         self._event("ENTRY_PLACED", paper_id=trade.paper_id, order_id=order_id, qty=qty, limit=limit,
                     signal_ask=planned, cap=cap, price_source="live" if fresh is not None else "signal")
         self.notify("BUY sent", f"{trade.symbol} BUY {lots} lot(s) x{qty} LIMIT {limit:.2f} (max {cap:.2f})\n"
                     f"Protective stop {trigger:.2f} (limit {stop_limit:.2f}) once filled.")
+
+    def _resolve_unknown_entry(self) -> None:
+        """Look for a BUY with an unknown outcome by its tag. Found: it becomes a pending trade and is
+        settled now (cancelled if still open, stop placed on anything filled). Not found: kept until
+        enough clean reads over enough time prove it absent. It is never sent again."""
+        entry = self.book.unknown_entry
+        try:
+            rows = self.orders.order_book()
+        except (OrderError, OrderUncertain):
+            return
+        row = next((r for r in rows if r.get("tag") == entry["tag"]
+                    and r.get("transaction_type") == "BUY" and r.get("order_id")), None)
+        if row is not None:
+            order_id = str(row["order_id"])
+            trade = LiveTrade(**{k: entry[k] for k in ("paper_id", "instrument", "symbol", "lots",
+                                                      "quantity", "entry_limit", "stop_trigger")},
+                              entry_order_id=order_id, placed_at=entry["at"])
+            trade.saw(order_id)
+            self.book.trades.append(trade)
+            self.book.unknown_entry = {}
+            self._save()
+            self._event("ENTRY_FOUND", order_id=order_id, tag=entry["tag"])
+            self.notify("BUY found at the exchange",
+                        f"{trade.symbol}: the BUY with the unknown outcome is order {order_id}. It is cancelled "
+                        "if still open; anything filled is managed with its stop from now on.")
+            self._settle_entry(trade, force=True)
+            return
+        entry["reads"] = int(entry.get("reads", 0)) + 1
+        waited = (self.clock() - datetime.fromisoformat(entry["at"])).total_seconds()
+        if entry["reads"] >= UNKNOWN_ENTRY_READS and waited >= UNKNOWN_ENTRY_SECONDS:
+            # The account held nothing before this BUY, so a holding now can only be the BUY itself.
+            try:
+                held = self.orders.positions().get(entry["instrument"], 0)
+            except (OrderError, OrderUncertain):
+                held = None
+            if held == 0:
+                self._event("ENTRY_NOT_AT_BROKER", tag=entry["tag"], reads=entry["reads"])
+                self.book.unknown_entry = {}
+            elif held:
+                self._tell_unknown("BUY", entry["instrument"], entry["tag"])
+        self._save()
 
     def _fresh_ask(self, instrument: str) -> float | None:
         """The live ask from the feed (None when missing or stale): never invented."""
@@ -1166,9 +1272,18 @@ class LiveExecutor:
             except (OrderError, OrderUncertain):
                 pass
             self.halt(f"ORDER_OUTCOME_UNKNOWN {side} {instrument} tag={tag}")
-            self.notify("ORDER OUTCOME UNKNOWN", f"{side} {instrument} (tag {tag}) may or may not be at the "
-                        "exchange. Check the Upstox order book and positions now.")
+            self._tell_unknown(side, instrument, tag)
             raise
+
+    def _tell_unknown(self, side: str, instrument: str, tag: str) -> None:
+        """An outage can lose one reply after another: one email per side and contract at a time."""
+        now, key = self.clock(), f"{side} {instrument}"
+        told = self._unknown_told.get(key)
+        if told is not None and (now - told).total_seconds() < UNKNOWN_NOTICE_SECONDS:
+            return
+        self._unknown_told[key] = now
+        self.notify("ORDER OUTCOME UNKNOWN", f"{side} {instrument} (tag {tag}) may or may not be at the "
+                    "exchange. Check the Upstox order book and positions now.")
 
     # -------------------------------------------------------------- polling
 
@@ -1176,6 +1291,8 @@ class LiveExecutor:
         """Advance pending orders and apply the day limits (executor thread)."""
         try:
             with self.lock:
+                if self.book.unknown_entry:
+                    self._resolve_unknown_entry()
                 trade = self.open_trade()
                 if trade is None:
                     return
@@ -1193,6 +1310,8 @@ class LiveExecutor:
                         self._place_stop(trade)         # proven absent: protect again
                     self._settle_exit(trade)
                     self._settle_stop(trade)
+                    self._keep_protected(trade)
+                    self._check_holding(trade)
                     if trade.state == OPEN:
                         self._check_paper(trade, premium)
                 if trade.state != OPEN or self.book.done:
@@ -1251,9 +1370,8 @@ class LiveExecutor:
                 self.orders.cancel(trade.entry_order_id)
             except (OrderError, OrderUncertain):
                 pass                    # it may have filled meanwhile: re-read below
-            self.sleep(0.5)
             try:
-                status = self.orders.status(trade.entry_order_id)
+                status = self._after_cancel(trade.entry_order_id)
             except (OrderError, OrderUncertain) as error:
                 self.halt(f"ENTRY_STATE_UNKNOWN {trade.symbol}: {type(error).__name__}")
                 return
@@ -1274,6 +1392,11 @@ class LiveExecutor:
         trade.filled = status.filled_quantity
         trade.remaining = status.filled_quantity
         trade.entry_price = status.average_price
+        if not trade.entry_price > 0:
+            # A fill reported before its price: the limit is the most it can have cost. A zero here
+            # would read as a huge profit and trip the day's profit lock.
+            trade.entry_price = trade.entry_limit
+            self._event("ENTRY_PRICE_ASSUMED", order_id=trade.entry_order_id, price=trade.entry_limit)
         trade.charges += order_charges(trade.entry_price, trade.filled, BUY, self.settings)
         trade.state = OPEN
         self._save()
@@ -1283,6 +1406,21 @@ class LiveExecutor:
         self.notify("BUY filled", f"{trade.symbol} x{trade.filled} @ {trade.entry_price:.2f}\n"
                     f"Stop order: {'placed at ' + format(trade.stop_trigger, '.2f') if trade.stop_order_id else 'FAILED - check Upstox'}")
 
+    def _after_cancel(self, order_id: str) -> OrderStatus:
+        """Status after a cancel was asked for, giving a slow cancel (or fill) a moment to finish.
+        Raises only when the last look failed too."""
+        for wait in CANCEL_WAITS:
+            self.sleep(wait)
+            try:
+                status = self.orders.status(order_id)
+            except (OrderError, OrderUncertain):
+                if wait == CANCEL_WAITS[-1]:
+                    raise
+                continue
+            if status.terminal:
+                break
+        return status
+
     def _place_stop(self, trade: LiveTrade) -> None:
         if trade.stop_unknown_tag:
             return                      # an earlier stop may be at the exchange: resolved first
@@ -1290,9 +1428,14 @@ class LiveExecutor:
         limit = tick_down(trigger * (1 - self.cfg.stop_limit_buffer_percent / 100))
         trade.stop_count += 1
         tag = f"stop{trade.stop_count}-{trade.paper_id}"[:40]
+        # Saved before it is sent: after a crash here it is looked for, never sent a second time.
+        trade.stop_unknown_tag, trade.stop_unknown_checks = tag, 0
+        trade.stop_unknown_at = self.clock().isoformat()
+        self._save()
         try:
             trade.stop_order_id = self._place(trade.instrument, "SELL", trade.remaining, "SL",
                                               limit, trigger, tag)
+            trade.stop_unknown_tag = ""
             trade.saw(trade.stop_order_id)
             trade.stop_seen, trade.stop_value = 0, 0.0
             self._event("STOP_PLACED", order_id=trade.stop_order_id, qty=trade.remaining,
@@ -1301,12 +1444,97 @@ class LiveExecutor:
             trade.stop_order_id, trade.stop_seen, trade.stop_value = "", 0, 0.0
             if isinstance(error, OrderUncertain):
                 # It may be working: no other stop or sell until it is found or proven absent.
-                trade.stop_unknown_tag, trade.stop_unknown_checks = tag, 0
+                trade.stop_unknown_at = self.clock().isoformat()
+            else:
+                trade.stop_unknown_tag = ""
             self._event("STOP_FAILED", error=str(error))
             self.halt(f"NO_EXCHANGE_STOP {trade.symbol}: {error}")
-            self.notify("NO EXCHANGE STOP", f"{trade.symbol} x{trade.remaining} has no stop order at the exchange "
-                        "(the engine still exits it). Consider placing a stop in the Upstox app.")
+            self._stop_failed(trade)
+            self._tell_no_stop(trade, "has no stop order at the exchange")
         self._save()
+
+    def _tell_no_stop(self, trade: LiveTrade, what: str) -> None:
+        """Once per episode, not on every retry."""
+        if trade.paper_id not in self._no_stop_told:
+            self._no_stop_told.add(trade.paper_id)
+            self.notify("NO EXCHANGE STOP", f"{trade.symbol} x{trade.remaining}: {what}. The engine still exits the "
+                        "position and keeps trying to place the stop. Do not place a stop yourself beside it: both "
+                        "could fill and leave you short. To take over, close the position in the Upstox app.")
+
+    def _stop_failed(self, trade: LiveTrade) -> int:
+        """Count one more failure in a row and set when the next attempt is allowed."""
+        earlier = self._stop_failures.get(trade.paper_id)
+        if earlier and (self.clock() - earlier[1]).total_seconds() >= STOP_EPISODE_SECONDS:
+            earlier = None
+            self._no_stop_told.discard(trade.paper_id)
+        failures = (earlier[0] if earlier else 0) + 1
+        delay = min(2.0 ** min(failures, 5), EXIT_RETRY_MAX_SECONDS)
+        self._stop_failures[trade.paper_id] = [failures, self.clock() + timedelta(seconds=delay)]
+        return failures
+
+    def _keep_protected(self, trade: LiveTrade) -> None:
+        """An open position with no exchange stop gets one again, with a bounded back-off."""
+        if trade.state != OPEN or trade.stop_order_id or trade.exit_order_id or trade.stop_unknown_tag \
+                or trade.exit_pending or trade.remaining <= 0:
+            return
+        failed = self._stop_failures.get(trade.paper_id)
+        if failed is not None and self.clock() < failed[1]:
+            return
+        if not self._check_holding(trade, now=True):
+            self._place_stop(trade)
+
+    def _net_in_order_book(self, trade: LiveTrade) -> int | None:
+        """Units of this contract held according to today's order book: every filled BUY less every
+        filled SELL, the owner's own orders included. A second witness beside the positions feed,
+        which can be late. None when it cannot be read or does not show this trade's BUY in full."""
+        try:
+            rows = self.orders.order_book()
+        except (OrderError, OrderUncertain):
+            self.sleep(0.5)             # once more: an exit is sized from this
+            try:
+                rows = self.orders.order_book()
+            except (OrderError, OrderUncertain):
+                return None
+        net, complete = 0, False
+        for row in rows:
+            if row.get("instrument_token") != trade.instrument or str(row.get("product") or "I").upper() != "I":
+                continue
+            try:
+                filled = int(row.get("filled_quantity") or 0)
+            except (TypeError, ValueError):
+                return None
+            complete = complete or (row.get("order_id") == trade.entry_order_id and filled >= trade.filled)
+            net += filled if row.get("transaction_type") == "BUY" else -filled
+        return net if complete else None
+
+    def _check_holding(self, trade: LiveTrade, now: bool = False) -> bool:
+        """The owner may close or cut the position in the Upstox app. The engine's stop would then sell
+        what is no longer held, so the exit is worked at once: it cancels the stop first and never
+        sells more than the broker holds. Acts only when the order book shows the same smaller holding;
+        a positions feed that is merely late or empty changes nothing. True = exit started."""
+        if self.dry or trade.state != OPEN or trade.exit_pending:
+            return False
+        moment = self.clock()
+        last = self._holding_checked.setdefault(trade.paper_id, moment)
+        if not now and (moment - last).total_seconds() < HOLDING_CHECK_SECONDS:
+            return False
+        # Until the two reads below both succeed and agree, the next look is a third of the time away.
+        self._holding_checked[trade.paper_id] = moment - timedelta(seconds=HOLDING_CHECK_SECONDS * 2 / 3)
+        try:
+            held = self.orders.positions().get(trade.instrument, 0)
+        except (OrderError, OrderUncertain):
+            return False
+        if held >= trade.remaining:
+            self._holding_checked[trade.paper_id] = moment
+            return False
+        if self._net_in_order_book(trade) != held:
+            return False
+        if self._end_stop(trade, cancel=False) == "unknown" or trade.state != OPEN or held >= trade.remaining:
+            return False                # or it was the engine's own stop that filled
+        self._event("CHANGED_OUTSIDE", symbol=trade.symbol, record=trade.remaining, broker=held)
+        self.halt(f"CHANGED_OUTSIDE {trade.symbol}: record {trade.remaining}, broker {held}")
+        self._exit(trade, trade.remaining, None, "position changed outside the engine")
+        return True
 
     def _settle_stop(self, trade: LiveTrade) -> None:
         """The exchange stop may have filled on its own."""
@@ -1317,6 +1545,8 @@ class LiveExecutor:
         except (OrderError, OrderUncertain):
             return
         booked = self._book_stop(trade, status)
+        if status.filled_quantity > 0:
+            self._stop_failures.pop(trade.paper_id, None)
         if trade.stop_seen > 0 and status.terminal:
             trade.stop_order_id, trade.stop_seen, trade.stop_value = "", 0, 0.0
             if trade.state == OPEN and trade.remaining > 0 and not trade.exit_order_id:
@@ -1326,7 +1556,15 @@ class LiveExecutor:
             self._event("STOP_LOST", order_id=trade.stop_order_id, status=status.status,
                         message=status.message)
             trade.stop_order_id, trade.stop_seen, trade.stop_value = "", 0, 0.0
-            self._place_stop(trade)
+            failures = self._stop_failed(trade)
+            if failures == 1:
+                if not self._check_holding(trade, now=True):
+                    self._place_stop(trade)     # replaced at once; repeated losses back off
+            elif failures >= STOP_FAILURES_TO_HALT:
+                self.halt(f"NO_EXCHANGE_STOP {trade.symbol}: stop ended {failures} times in a row")
+                self._tell_no_stop(trade, "the exchange keeps ending the stop order "
+                                   + f"({status.status} {status.message}".rstrip() + ")")
+            self._save()
         elif booked:
             self._save()
 
@@ -1335,10 +1573,20 @@ class LiveExecutor:
         new = status.filled_quantity - trade.stop_seen
         if new <= 0:
             return False
-        price, trade.stop_value = fill_price(status, new, trade.stop_value)
+        price, trade.stop_value = self._sale_price(trade, status, new, trade.stop_value)
         self._record_sale(trade, new, price, "exchange stop")
         trade.stop_seen = status.filled_quantity
         return True
+
+    def _sale_price(self, trade: LiveTrade, status: OrderStatus, new: int, booked: float) -> tuple[float, float]:
+        """`fill_price`, except when a fill is reported before its price. Rs 0 would book the whole premium
+        as lost and could end the day, so the last known price stands in; what was booked is returned,
+        so later fills of the same order correct it."""
+        if status.average_price > 0:
+            return fill_price(status, new, booked)
+        price = self._last_premium.get(trade.instrument) or trade.stop_trigger
+        self._event("SALE_PRICE_ASSUMED", order_id=status.order_id, qty=new, price=price)
+        return price, booked + new * price
 
     def _record_sale(self, trade: LiveTrade, qty: int, price: float, how: str) -> None:
         qty = min(qty, trade.remaining)
@@ -1386,7 +1634,7 @@ class LiveExecutor:
             return
         new = status.filled_quantity - trade.exit_seen
         if new > 0:
-            price, trade.exit_value = fill_price(status, new, trade.exit_value)
+            price, trade.exit_value = self._sale_price(trade, status, new, trade.exit_value)
             self._record_sale(trade, new, price, "late exit fill")
             trade.exit_seen = status.filled_quantity
         if status.terminal:
@@ -1445,10 +1693,18 @@ class LiveExecutor:
         except (OrderError, OrderUncertain) as error:
             self._exit_failed(trade, f"broker positions unreadable: {error}")
             return
+        net = None
+        if held > 0:
+            # Positions can still show what the owner has just sold in the app: the lower of the two
+            # counts. An unreadable order book never holds an exit up.
+            net = self._net_in_order_book(trade)
+            held = held if net is None else min(held, net)
+            if net is not None and net < trade.remaining:
+                trade.exit_keep = 0     # part of it is gone already: nothing certain is left to keep
         if held <= 0:
             self._broker_flat(trade, premium)
             return
-        trade.flat_reads = 0
+        trade.flat_reads, trade.flat_since = 0, ""
         # 4. The exchange stop must be gone (or filled) before a sell: never two sellers.
         if trade.stop_order_id:
             stop_id = trade.stop_order_id
@@ -1463,12 +1719,18 @@ class LiveExecutor:
             if trade.state != OPEN or trade.remaining <= trade.exit_keep:
                 self._exit_done(trade)
                 return
+        # Every engine sell has ended and is booked now, so what is still missing was sold by the owner.
+        # Taken off the record here, or a later stop or sell would be sized for units long gone.
+        if net is not None and net < trade.remaining:
+            net = self._net_in_order_book(trade)
+            if net is not None and 0 < net < trade.remaining:
+                self._write_off(trade, trade.remaining - net)
         # 5. Sell, never more than the broker holds.
-        qty = min(trade.remaining - trade.exit_keep, held)
+        qty, before = min(trade.remaining - trade.exit_keep, held), trade.remaining
         try:
             working = self._sell(trade, qty, premium, trade.exit_reason)
-        except OrderUncertain:
-            trade.exit_unknown_tag, trade.exit_unknown_checks = self._last_exit_tag, 0
+        except OrderUncertain:          # its tag was saved before it was sent
+            trade.exit_unknown_checks, trade.exit_unknown_at = 0, self.clock().isoformat()
             self._exit_failed(trade, "sell outcome unknown; checking the order book")
             return
         if working:
@@ -1477,7 +1739,9 @@ class LiveExecutor:
         if trade.state != OPEN or trade.remaining <= trade.exit_keep:
             self._exit_done(trade)
             return
-        self._exit_failed(trade, f"x{trade.remaining - trade.exit_keep} not sold")
+        # No new stop once everything the broker held is sold: it would have nothing behind it.
+        self._exit_failed(trade, f"x{trade.remaining - trade.exit_keep} not sold",
+                          protect=held > before - trade.remaining)
 
     def _end_stop(self, trade: LiveTrade, cancel: bool = True) -> str:
         """Cancel the exchange stop and confirm from its status that it has ended,
@@ -1491,9 +1755,8 @@ class LiveExecutor:
                 self.orders.cancel(stop_id)
             except (OrderError, OrderUncertain):
                 pass                            # it may have filled: the status decides
-            self.sleep(0.3)
         try:
-            stop = self.orders.status(stop_id)
+            stop = self._after_cancel(stop_id) if cancel else self.orders.status(stop_id)
         except (OrderError, OrderUncertain):
             return "unknown"
         self._book_stop(trade, stop)
@@ -1521,13 +1784,17 @@ class LiveExecutor:
                 self._save()
                 return True
         trade.stop_unknown_checks += 1
-        if trade.stop_unknown_checks < EXIT_UNKNOWN_CHECKS:
+        if trade.stop_unknown_checks < EXIT_UNKNOWN_CHECKS or self._too_soon(trade.stop_unknown_at):
             self._save()
             return False
         self._event("STOP_NOT_AT_BROKER", tag=trade.stop_unknown_tag)
         trade.stop_unknown_tag, trade.stop_unknown_checks = "", 0
         self._save()
         return True
+
+    def _too_soon(self, since: str) -> bool:
+        """True while an order sent at `since` may simply not be in the order book yet."""
+        return bool(since) and (self.clock() - datetime.fromisoformat(since)).total_seconds() < OUTCOME_UNKNOWN_SECONDS
 
     def _resolve_unknown_exit(self, trade: LiveTrade) -> bool:
         """True once the unknown sell is found (adopted) or proven absent."""
@@ -1544,7 +1811,7 @@ class LiveExecutor:
                 self._save()
                 return True
         trade.exit_unknown_checks += 1
-        if trade.exit_unknown_checks < EXIT_UNKNOWN_CHECKS:
+        if trade.exit_unknown_checks < EXIT_UNKNOWN_CHECKS or self._too_soon(trade.exit_unknown_at):
             self._save()
             return False
         self._event("EXIT_NOT_AT_BROKER", tag=trade.exit_unknown_tag)
@@ -1554,14 +1821,18 @@ class LiveExecutor:
         return True
 
     def _broker_flat(self, trade: LiveTrade, premium: float | None) -> None:
-        """The broker shows no holding while the record does. The stop stays in place
-        until that is seen on several reads; then the record is closed, never sold again."""
+        """The broker shows no holding while the record does. The stop stays in place until the order
+        book agrees, or until that is seen on several reads over a while (positions can show a fresh
+        fill late); then the record is closed, never sold again."""
         self._end_stop(trade, cancel=False)   # a filled exchange stop explains it, at its real price
         if trade.state != OPEN:
             self._exit_done(trade)
             return
         trade.flat_reads += 1
-        if trade.flat_reads < FLAT_READS_TO_CLOSE:
+        trade.flat_since = trade.flat_since or self.clock().isoformat()
+        lasted = (self.clock() - datetime.fromisoformat(trade.flat_since)).total_seconds()
+        if ((trade.flat_reads < FLAT_READS_TO_CLOSE or lasted < FLAT_UNEXPLAINED_SECONDS)
+                and self._net_in_order_book(trade) != 0):
             self._exit_failed(trade, "broker shows no holding", protect=False)
             return
         if trade.stop_order_id:         # nothing to protect: a stop now could sell short
@@ -1572,6 +1843,8 @@ class LiveExecutor:
             if ended != "gone":         # never forget a stop that may still execute
                 self._exit_failed(trade, "stop cancel not confirmed while the broker shows flat",
                                   protect=False)
+                trade.exit_retry_at = ""        # a stop with nothing behind it: every poll, no back-off
+                self._save()
                 return
         # The broker proves the quantity, not the price: no sale is invented. The record
         # closes with unknown proceeds, and new entries stay stopped (day P&L incomplete).
@@ -1586,6 +1859,14 @@ class LiveExecutor:
                     f"{trade.symbol} x{unpriced}: the broker shows no holding. The record is closed without "
                     "a price (check the Upstox trade book); no more live entries today.")
         self._exit_done(trade)
+
+    def _write_off(self, trade: LiveTrade, units: int) -> None:
+        """Units the owner sold in the app: gone from the record, at a price the record does not have."""
+        trade.remaining -= units
+        trade.note = f"BROKER_FLAT: x{units} closed outside the engine; proceeds unknown"
+        self._event("SOLD_OUTSIDE", symbol=trade.symbol, qty=units)
+        self.halt(f"BROKER_FLAT {trade.symbol}: x{units} closed outside the engine; day P&L incomplete")
+        self._save()
 
     def _exit_failed(self, trade: LiveTrade, why: str, protect: bool = True) -> None:
         """Schedule the next attempt; between attempts the exchange stop is put back."""
@@ -1610,7 +1891,8 @@ class LiveExecutor:
             self._event("EXIT_DONE", symbol=trade.symbol, attempts=trade.exit_attempts,
                         remaining=trade.remaining)
         trade.exit_pending, trade.exit_keep, trade.exit_reason = False, 0, ""
-        trade.exit_attempts, trade.exit_retry_at, trade.flat_reads = 0, "", 0
+        trade.exit_attempts, trade.exit_retry_at = 0, ""
+        trade.flat_reads, trade.flat_since = 0, ""
         trade.exit_unknown_tag, trade.exit_unknown_checks = "", 0
         if trade.state == OPEN and trade.remaining > 0 and not trade.stop_order_id and not trade.exit_order_id:
             self._place_stop(trade)             # partial exit: protect the rest
@@ -1620,29 +1902,40 @@ class LiveExecutor:
         """SELL qty; True when an exit order may still be working at the exchange.
         Raises OrderUncertain when a sell's outcome is unknown (its tag is kept)."""
         price = premium if premium and premium > 0 else self._last_premium.get(trade.instrument)
-        # Each retry starts lower (x0.9 per earlier attempt, three at most) so it fills.
+        # Each retry starts lower (x0.9 per earlier attempt, three at most) so it fills. Without a fresh
+        # quote the option may have fallen much further than that, so the steps go on to about a third
+        # and start again (a limit too far below the market is refused by the exchange).
+        fresh = premium is not None and premium > 0
+        steps = min(trade.exit_attempts, 3) if fresh else trade.exit_attempts % 11
         first = (tick_down(price * (1 - self.cfg.exit_limit_buffer_percent / 100)
-                           * 0.9 ** min(trade.exit_attempts, 3)) if price else None)
+                           * 0.9 ** steps) if price else None)
         attempts = [first, tick_down(first * 0.9)] if first else [None]
         for number, limit in enumerate(attempts, 1):
             order_type = "LIMIT" if limit else "MARKET"
             # A tag per submission, never reused for this trade: an unknown outcome is looked
             # up by it and can never be confused with an earlier sell.
             trade.sell_count += 1
-            self._save()
             tag = f"exit{trade.sell_count}-{trade.paper_id}"[:40]
-            self._last_exit_tag = tag
+            # Saved before it is sent: after a crash here it is looked for, never sent a second time.
+            trade.exit_unknown_tag, trade.exit_unknown_checks = tag, 0
+            trade.exit_unknown_at = self.clock().isoformat()
+            self._save()
             try:
                 order_id = self._place(trade.instrument, "SELL", qty, order_type, limit or 0.0, 0.0, tag)
+                trade.exit_unknown_tag = ""
                 trade.saw(order_id)
             except OrderError as error:         # refused: nothing is working at the exchange
+                trade.exit_unknown_tag = ""
                 self._event("EXIT_REJECTED", qty=qty, limit=limit, error=str(error))
                 continue
             self._event("EXIT_PLACED", order_id=order_id, qty=qty, limit=limit, reason=reason)
             status = self._wait(order_id)
+            seen, seen_value = 0, 0.0
             if status is not None and status.filled_quantity:
-                self._record_sale(trade, status.filled_quantity, status.average_price, reason)
-                qty -= status.filled_quantity
+                seen = status.filled_quantity
+                price, seen_value = self._sale_price(trade, status, seen, 0.0)
+                self._record_sale(trade, seen, price, reason)
+                qty -= seen
             if status is not None and status.terminal and qty <= 0:
                 break
             if status is None or not status.terminal:
@@ -1650,11 +1943,8 @@ class LiveExecutor:
                     self.orders.cancel(order_id)
                 except (OrderError, OrderUncertain):
                     pass
-                self.sleep(0.5)
-                seen = status.filled_quantity if status else 0
-                seen_value = status.filled_quantity * status.average_price if status else 0.0
                 try:
-                    final = self.orders.status(order_id)
+                    final = self._after_cancel(order_id)
                 except (OrderError, OrderUncertain) as error:
                     # It may still be working: remember it so no second seller is sent.
                     trade.exit_order_id, trade.exit_seen, trade.exit_value = order_id, seen, seen_value
@@ -1662,12 +1952,12 @@ class LiveExecutor:
                     return True
                 extra = final.filled_quantity - seen
                 if extra > 0:
-                    price, _ = fill_price(final, extra, seen_value)
+                    price, seen_value = self._sale_price(trade, final, extra, seen_value)
                     self._record_sale(trade, extra, price, reason)
                     qty -= extra
                 if not final.terminal:
                     trade.exit_order_id, trade.exit_seen = order_id, final.filled_quantity
-                    trade.exit_value = final.filled_quantity * final.average_price
+                    trade.exit_value = seen_value
                     self.halt(f"EXIT_ORDER_STUCK {trade.symbol} {order_id}")
                     self.notify("EXIT NOT FILLED", f"{trade.symbol}: exit order {order_id} is stuck. The engine "
                                 "keeps cancelling it and sells again once it ends. You can also close it "

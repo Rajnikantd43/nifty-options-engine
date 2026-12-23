@@ -115,12 +115,12 @@ def classify(candles: Sequence[Candle], config: StrategyConfig,
     recent = window[-(config.swing_lookback + 1):]
     recent_high = max(candle.high for candle in recent)
     recent_low = min(candle.low for candle in recent)
-    failed_breakout = False
-    if last_high is not None and recent_high > last_high and last_close < last_high:
-        failed_breakout = True
+    failed_up = last_high is not None and recent_high > last_high and last_close < last_high
+    failed_down = last_low is not None and recent_low < last_low and last_close > last_low
+    failed_breakout = failed_up or failed_down
+    if failed_up:
         evidence.append(f"traded above {last_high:.1f} but closed back below it")
-    if last_low is not None and recent_low < last_low and last_close > last_low:
-        failed_breakout = True
+    if failed_down:
         evidence.append(f"traded below {last_low:.1f} but closed back above it")
 
     # Retest: price is sitting within a fraction of ATR of a confirmed swing.
@@ -158,6 +158,8 @@ def classify(candles: Sequence[Candle], config: StrategyConfig,
         last_swing_low=last_low,
         consolidating=consolidating,
         failed_breakout=failed_breakout,
+        failed_breakout_up=failed_up,
+        failed_breakout_down=failed_down,
         retest=retest,
         range_high=range_high,
         range_low=range_low,

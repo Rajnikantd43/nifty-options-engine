@@ -151,6 +151,7 @@ The test suite needs **no** credentials or network access.
 - `main.py setup-alerts` and `main.py setup-ai` configure notifications and the AI reviewer.
 - `scripts/install_schedule.ps1` installs the daily Windows Task Scheduler job.
 
+[docs/ORDER_SAFETY_REVIEW.md](docs/ORDER_SAFETY_REVIEW.md) records the latest review of the real-order path, and [docs/DIRECTIONAL_FIXES.md](docs/DIRECTIONAL_FIXES.md) an optional correction to the evidence rules.
 [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) covers every setting. [docs/OPERATIONS.md](docs/OPERATIONS.md) covers day-to-day running.
 
 ## Tests
@@ -168,9 +169,10 @@ The test suite needs **no** credentials or network access.
 
 The same suite runs on every push via **GitHub Actions** (badge above; JUnit report attached to each run). Details are in [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
 
-**What is covered (141 test modules, ≈35k lines):**
+**What is covered (146 test modules, ≈35k lines):**
 - **Engine:** candle building and protobuf decoding, indicator maths, signal scoring, the risk rules, partial exits and stop handling.
 - **Failures:** crash and restart recovery, journal integrity under Windows file locks, alert-outbox delivery states, watchdog and pre-open gate behaviour.
+- **Random broker faults:** whole trades against two simulated brokers that lose replies, reject orders, fill in parts, answer late and outlive a crash of the engine; the engine must never be short, doubled or unprotected.
 - **Safety:** paper mode never builds an order client, and no order endpoint is reachable from the gate scripts.
 - **Release and research:** release preflight, deploy and rollback; replay determinism; the statistics of the forward-test evaluator, checked against hand calculations.
 
@@ -206,6 +208,8 @@ The research lab is designed to **reject** ideas cheaply and honestly:
 | Weekly iron condors | No edge after costs |
 | Flow and positioning filters | No edge after costs |
 | Entry-timing and filter tweaks | No edge after costs |
+
+Six further buy-only ideas were pre-registered on 23 Dec 2026 and tested on 2011-2023 index minutes with **modelled** option prices: none survived ([docs/EDGE_RESEARCH_DEC23.md](docs/EDGE_RESEARCH_DEC23.md)). The next test is frozen in [docs/EDGE_NA1_PROTOCOL.md](docs/EDGE_NA1_PROTOCOL.md).
 
 **Conclusion:** no strategy showed a statistically reliable edge after costs, so the system remains in paper mode. The forward-test protocol was redesigned with a power analysis: a 40-trade check could not tell a good engine from a bad one, so roughly 600 priced trades are needed. Documenting a *lack* of edge is a valid and intended outcome of this lab.
 

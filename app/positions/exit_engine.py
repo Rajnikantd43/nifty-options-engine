@@ -181,7 +181,13 @@ def _soft_exits(position: PaperPosition, snapshot: MarketSnapshot,
             ExitAction.EXIT, ExitReason.STRUCTURE_INVALIDATED,
             (f"structure turned {snapshot.structure.structure} against a long put",))
 
-    if snapshot.structure.failed_breakout:
+    failed = snapshot.structure.failed_breakout
+    if settings.strategy.directional_fixes:
+        # Only the failure that argues against this position: a failed breakdown is
+        # good news for a call, and a failed upside breakout for a put.
+        failed = (snapshot.structure.failed_breakout_up if bullish
+                  else snapshot.structure.failed_breakout_down)
+    if failed:
         return ExitDecision(
             ExitAction.EXIT, ExitReason.STRUCTURE_INVALIDATED,
             ("the breakout that justified the entry failed and price closed back inside",))
@@ -231,6 +237,12 @@ def _soft_exits(position: PaperPosition, snapshot: MarketSnapshot,
             return ExitDecision(
                 ExitAction.EXIT, ExitReason.OPTION_CHAIN_REVERSAL,
                 (f"calls being written into {metrics.call_resistance:.0f}, just overhead",))
+    if (settings.strategy.directional_fixes and not bullish
+            and metrics.put_oi_interpretation is OIInterpretation.SHORT_BUILDUP):
+        if metrics.put_support is not None and atr and spot - metrics.put_support < atr:
+            return ExitDecision(
+                ExitAction.EXIT, ExitReason.OPTION_CHAIN_REVERSAL,
+                (f"puts being written into {metrics.put_support:.0f}, just below",))
 
     # Volatility event: a spike changes the option's behaviour mid-trade.
     if snapshot.volatility.band is VolatilityBand.EXTREME:
@@ -270,7 +282,10 @@ def evaluate(position: PaperPosition, snapshot: MarketSnapshot,
         LOGGER.info("Hard exit: %s", hard.reason)
         return hard
 
-    target = _target_exits(position, snapshot, settings)
+    # Taking profit needs a price. Without a fresh quote a target would close the whole
+    # position unpriced (P&L unknown, entries blocked for the day); it is checked again
+    # on the next quote instead. Hard stops and time exits above never wait for one.
+    target = _target_exits(position, snapshot, settings) if premium is not None else None
     if target is not None and target.action is ExitAction.EXIT:
         return target
 

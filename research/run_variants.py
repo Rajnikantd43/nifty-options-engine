@@ -57,6 +57,10 @@ VARIANTS = {
     "timing_t1_pullback": ["entry_timing=t1"],
     "timing_t2_skip_extended": ["entry_timing=t2"],
     "timing_t3_acceptance": ["entry_timing=t3"],
+    # 23 Dec 2026, registered before any result (docs/DIRECTIONAL_FIXES.md): three evidence rules
+    # that scored or exited in the wrong direction, corrected together, against a fresh baseline.
+    "baseline_dec23": [],
+    "directional_fixes_dec23": ["directional_fixes=true"],
 }
 LIVE_SIZED = ["paper_capital=200000", "max_risk_per_trade_percent=1", "max_daily_loss_percent=15",
               "lot_size=65"]

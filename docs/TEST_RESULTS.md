@@ -25,6 +25,12 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --junitxml=test-results.xml
 ```
 
+## Order-safety and evidence-rule changes (23 Dec 2026)
+
+`2757 passed, 2 failed, 11 skipped, 16 xfailed` in 2:48 on **Linux**, Python 3.11.18, with three parallel
+workers (2676 passed with the first round only, before the [second review](ORDER_SAFETY_REVIEW.md#second-review)). Both failures check Windows paths and fail the same way on Linux without these changes. This change
+has **not** been run on Windows yet.
+
 ## Continuous integration
 
 `.github/workflows/tests.yml` runs the same suite on `windows-latest` with Python 3.11:

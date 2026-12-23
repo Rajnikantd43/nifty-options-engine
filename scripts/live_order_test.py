@@ -426,7 +426,8 @@ def engine_state(settings) -> tuple[bool, bool, bool]:
     if state.exists():
         try:
             book = json.loads(state.read_text(encoding="utf-8"))
-            open_trade = any(t.get("state") in ("OPEN", "PENDING_ENTRY") for t in book.get("trades", []))
+            open_trade = bool(book.get("unknown_entry")) or any(
+                t.get("state") in ("OPEN", "PENDING_ENTRY") for t in book.get("trades", []))
         except (OSError, ValueError):
             open_trade = True
     return running, (data / "LIVE_STOP").exists(), open_trade

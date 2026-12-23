@@ -425,6 +425,8 @@ class StructureSnapshot:
     last_swing_low: float | None = None
     consolidating: bool = False
     failed_breakout: bool = False
+    failed_breakout_up: bool = False      # traded above the swing high, closed back below it
+    failed_breakout_down: bool = False    # traded below the swing low, closed back above it
     retest: bool = False
     range_high: float | None = None
     range_low: float | None = None

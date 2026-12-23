@@ -235,7 +235,7 @@ class AnalysisEngine:
         if moved and self.journal is not None:
             self.journal.write_paper_trade(position)
         decision = exit_engine._hard_exits(position, snapshot, premium, self.settings, moment)
-        if decision is None:
+        if decision is None and premium is not None:    # a target is never taken without a price
             decision = exit_engine._target_exits(position, snapshot, self.settings)
         self.stop_evaluations += 1
         if decision is None:

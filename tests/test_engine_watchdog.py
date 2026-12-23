@@ -178,7 +178,8 @@ def test_forced_close_finds_a_buy_that_reached_the_broker_but_was_never_saved(tm
     def save():
         if sent:
             raise KeyboardInterrupt()                             # the process dies here
-        real_save()
+        if not executor.book.unknown_entry:                       # the note made before sending is lost too
+            real_save()
     executor.orders.place, executor._save = place, save
     with pytest.raises(KeyboardInterrupt):
         executor.on_entry(paper(ask=150.0, bid=150.0))

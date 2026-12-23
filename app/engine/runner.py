@@ -385,6 +385,11 @@ class Runner:
         keys = self.registry.keys_for_window(spot)
         if self.engine.position is not None and self.engine.position.is_open:
             keys = list(keys) + [self.engine.position.contract.instrument_key]
+        # A real position can outlive its paper position (an exit still being retried): its quote
+        # prices the exit and the day limits, so it stays subscribed until it is closed.
+        trade = self.live.open_trade() if getattr(self, "live", None) is not None else None
+        if trade is not None and trade.instrument not in keys:
+            keys = list(keys) + [trade.instrument]
         wanted = set(keys)
         protected = {self.settings.instruments.underlying_key, self.settings.instruments.vix_key}
         if getattr(self, "orderflow", None) is not None:
@@ -1113,7 +1118,7 @@ class Runner:
         """A session that cannot run closes its own open live position (U4): nothing
         else would exit it. Never touches a record another running session owns."""
         live = getattr(self, "live", None)
-        if live is None or live.open_trade() is None:
+        if live is None or live.flat():
             return True
         from app.utils.session_lock import SessionLock
         owner = None
@@ -1189,13 +1194,15 @@ class Runner:
             # Real exits queued by the close above must reach the broker first.
             try:
                 drained = self.live.drain(60)
-                if self.live.open_trade() is not None:
+                if not self.live.flat():
                     # U4: nothing manages it once the engine stops: close it now.
                     drained = self.live.close_all("ENGINE_SHUTDOWN", 60) and drained
-                if not drained or self.live.open_trade() is not None:
+                if not drained or not self.live.flat():
+                    trade = self.live.open_trade()
                     self.live.notify("shutdown with a live position",
                                      "The engine stopped while a real position or order may be open. "
-                                     "The exchange stop stays in place; check the Upstox app.")
+                                     + ("The exchange stop stays in place; " if trade is not None and trade.stop_order_id
+                                        else "There may be NO stop at the exchange; ") + "check the Upstox app now.")
             finally:
                 self.live.stopping.set()
         position = self.engine.position
@@ -1312,15 +1319,33 @@ def _valid_price(value) -> bool:
 
 
 def _process_alive(pid: int) -> bool:
-    """Whether a process id is currently running, without signalling it."""
+    """Whether `pid` is a running Python process, without signalling it.
+
+    Windows reuses process ids, above all after a reboot: a crashed session's id then belongs
+    to some unrelated program. The caller already holds the OS session lock, so only another
+    Python process can be a session this check needs to refuse for."""
     if pid <= 0:
         return False
     try:
+        import os
+        if os.name != "nt":
+            from pathlib import Path
+            command = Path(f"/proc/{pid}/cmdline")
+            if Path("/proc/self/cmdline").exists():
+                return command.exists() and b"python" in command.read_bytes().split(b"\0", 1)[0].lower()
+            os.kill(pid, 0)
+            return True
+        import csv
         import subprocess
         result = subprocess.run(
             ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
             capture_output=True, text=True, timeout=10)
-        return f'"{pid}"' in result.stdout
+        if result.returncode != 0:
+            return True                 # the check failed: assume alive
+        return any(len(row) > 1 and row[1] == str(pid) and row[0].lower().startswith("py")
+                   for row in csv.reader(result.stdout.splitlines()))
+    except ProcessLookupError:
+        return False
     except Exception:
         # If the check itself fails, assume alive: refusing to start is the
         # safer error, because a duplicate session corrupts the journal.

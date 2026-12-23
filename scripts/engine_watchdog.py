@@ -118,7 +118,8 @@ def _latest_run_state(root: Path, day: str) -> str:
 def _live_open(folder: Path) -> bool:
     for name in ("live_state.json", "live_state_dry.json"):
         record = _read_json(folder / name)
-        if any(t.get("state") in ("OPEN", "PENDING_ENTRY") for t in record.get("trades", [])):
+        if record.get("unknown_entry") or any(      # a BUY that may be at the exchange is exposure too
+                t.get("state") in ("OPEN", "PENDING_ENTRY") for t in record.get("trades", [])):
             return True
     return False
 

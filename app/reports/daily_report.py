@@ -136,6 +136,12 @@ def real_account(folder: Path) -> RealAccount | None:
         else:
             real.open_at_close += 1
             lines.append(f"{symbol} x{trade.get('remaining')}: STILL OPEN (bought {entry:,.2f})")
+    unknown = book.get("unknown_entry")
+    if isinstance(unknown, dict) and unknown:       # sent, but its outcome was never established
+        real.entries_sent += 1
+        real.pending += 1
+        lines.append(f"{unknown.get('symbol') or '?'}: BUY at {_float(str(unknown.get('entry_limit'))) or 0:,.2f} "
+                     "OUTCOME UNKNOWN - check the Upstox order book")
     real.trades = tuple(lines)
     return real
 
